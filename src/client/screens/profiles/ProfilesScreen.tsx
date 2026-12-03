@@ -35,18 +35,18 @@ function ProfileRow(props: {
 }) {
   const { profile } = props;
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex items-center gap-4 phone:gap-1">
       <FocusButton
         focusKey={rowKey(profile.id)}
         testId={`profile-${profile.id}`}
         autoFocus={props.autoFocus}
         flat
         onPress={props.onChoose}
-        className="flex flex-1 items-center gap-10 rounded-[1rem] bg-surface px-8 py-5"
+        className="flex flex-1 items-center gap-10 rounded-[1rem] bg-surface px-8 py-5 phone:min-w-0 phone:flex-wrap phone:gap-x-3 phone:gap-y-1 phone:px-5 phone:py-4"
       >
-        <span className="w-[22rem] truncate font-display text-[3.5rem] font-semibold uppercase leading-none">{profile.name}</span>
-        <span className="tabular flex-1 text-[2rem] text-dim">{trainedText(profile)}</span>
-        {props.current && <span className="text-[1.75rem] text-good">In use</span>}
+        <span className="w-[22rem] truncate font-display text-[3.5rem] font-semibold uppercase leading-none phone:order-1 phone:w-auto phone:min-w-0 phone:flex-1 phone:text-[3rem]">{profile.name}</span>
+        <span className="tabular flex-1 text-[2rem] text-dim phone:order-3 phone:flex-none phone:basis-full">{trainedText(profile)}</span>
+        {props.current && <span className="text-[1.75rem] text-good phone:order-2">In use</span>}
       </FocusButton>
       {props.deletable && (
         <FocusButton
@@ -55,7 +55,7 @@ function ProfileRow(props: {
           label={`Delete ${profile.name}`}
           flat
           onPress={props.onDelete}
-          className="flex items-center self-stretch rounded-[1rem] px-6 text-[1.75rem] text-faint"
+          className="flex items-center self-stretch rounded-[1rem] px-6 text-[1.75rem] text-faint phone:px-4 phone:text-dim"
           focusedClassName="bg-surface-2 text-text"
         >
           Delete
@@ -70,7 +70,7 @@ function ProfileRow(props: {
  * (on load and after idling, with two or more profiles) and from the Home link.
  */
 export function ProfilesScreen() {
-  const { route, navigate } = useRouter();
+  const { route, navigate, back } = useRouter();
   const { profiles, active, lastUsedId, asking, select, create, remove, reload } = useProfiles();
   const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState<ProfileSummary | null>(null);
@@ -148,8 +148,8 @@ export function ProfilesScreen() {
   /** Opened from Home (not asked by the app): BACK returns to the profile already in use. */
   const cancellable = !asking && active !== null && route.name === 'profiles';
   return (
-    <Screen testId="profiles" title="Who’s training?">
-      <FocusGroup focusKey="profile-list" className="-mx-4 min-h-0 flex-1 space-y-3 overflow-hidden px-4 py-2">
+    <Screen testId="profiles" title="Who’s training?" back={cancellable ? back : undefined}>
+      <FocusGroup focusKey="profile-list" className="-mx-4 min-h-0 flex-1 space-y-3 overflow-hidden px-4 py-2 phone:flex-none phone:overflow-visible">
         {profiles.map((profile) => (
           <ProfileRow
             key={profile.id}
@@ -180,7 +180,7 @@ export function ProfilesScreen() {
               setError(null);
               setAdding(true);
             }}
-            className="flex items-center rounded-[1rem] border-2 border-dashed border-line px-8 py-5 text-[2.25rem] text-dim"
+            className="flex items-center rounded-[1rem] border-2 border-dashed border-line px-8 py-5 text-[2.25rem] text-dim phone:px-5 phone:py-6"
             focusedClassName="text-text"
           >
             + Add profile
@@ -196,7 +196,9 @@ export function ProfilesScreen() {
           ]}
         />
       </div>
-      {adding && <NameEntry taken={profiles.map((p) => p.name)} busy={busy} error={error} onSubmit={(name) => void addProfile(name)} />}
+      {adding && (
+        <NameEntry taken={profiles.map((p) => p.name)} busy={busy} error={error} onSubmit={(name) => void addProfile(name)} onCancel={closeAdding} />
+      )}
       {pending && (
         <ConfirmDeleteProfile profile={pending} busy={busy} error={error} onCancel={() => closeConfirm(pending)} onConfirm={() => void confirmDelete()} />
       )}

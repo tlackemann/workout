@@ -36,7 +36,7 @@ export function LegendKey(props: {
 }) {
   const shape = props.shape ?? 'box';
   return (
-    <span className="flex items-center gap-3 text-[1.5rem] text-dim">
+    <span className="flex items-center gap-3 text-[1.5rem] text-dim phone:text-[1.75rem]">
       {props.glyph ? (
         <span className="w-[2.5rem] text-center text-faint">{props.glyph}</span>
       ) : (

@@ -123,11 +123,28 @@
           return tr;
         }
 
+        /* A TV should not report a coarse (touch) pointer; phones do. */
+        function pointerKind() {
+          if (!window.matchMedia) return 'unknown';
+          if (window.matchMedia('(pointer: coarse)').matches) return 'coarse';
+          if (window.matchMedia('(pointer: fine)').matches) return 'fine';
+          return 'none';
+        }
+
+        /* What 1rem would be in the app at this viewport: 8px on a 960×540 TV, 16px at 1080p. */
+        function rootFontSize() {
+          var tv = Math.min(window.innerWidth / 120, window.innerHeight / 67.5);
+          var phone = window.matchMedia && window.matchMedia('(max-width: 640px), (pointer: coarse) and (max-height: 500px)').matches;
+          return phone ? '8px (phone layout)' : tv.toFixed(2) + 'px (TV layout)';
+        }
+
         function renderFacts() {
           var up = Math.floor((Date.now() - started) / 1000);
           var items = [
             ['Viewport (CSS px)', window.innerWidth + ' × ' + window.innerHeight],
             ['Device pixel ratio', String(window.devicePixelRatio)],
+            ['Pointer', pointerKind(), pointerKind() === 'coarse' ? 'warn' : undefined],
+            ['App root font size', rootFontSize()],
             ['Secure context', String(window.isSecureContext), window.isSecureContext ? 'good' : 'warn'],
             ['Wake Lock API', 'wakeLock' in navigator ? 'available' : 'missing', 'wakeLock' in navigator ? 'good' : 'warn'],
             ['Web Audio', window.AudioContext || window.webkitAudioContext ? 'available' : 'missing'],

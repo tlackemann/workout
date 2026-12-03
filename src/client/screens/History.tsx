@@ -10,6 +10,7 @@ import { useOverlayHistory } from '../app/useOverlayHistory.ts';
 import { FocusButton } from '../components/FocusButton.tsx';
 import { FocusGroup } from '../components/FocusGroup.tsx';
 import { KeyLegend } from '../components/KeyLegend.tsx';
+import { PhoneBack } from '../components/PhoneBar.tsx';
 import { Centered, Screen } from '../components/Screen.tsx';
 import { cx } from '../lib/cx.ts';
 import { formatClock, formatDate } from '../lib/format.ts';
@@ -23,7 +24,7 @@ export type HistoryEntry =
 const entryId = (e: HistoryEntry) => `${e.kind}-${e.session.id}`;
 const rowKey = (e: HistoryEntry) => `history-${entryId(e)}`;
 const deleteKey = (e: HistoryEntry) => `history-delete-${entryId(e)}`;
-const OPTION = 'rounded-[1rem] bg-surface-2 px-8 py-4 text-[2.25rem]';
+const OPTION = 'rounded-[1rem] bg-surface-2 px-8 py-4 text-[2.25rem] phone:py-6';
 
 const workingSets = (s: SessionDto) => s.state?.logs.filter((l) => l.kind === 'working').length ?? 0;
 const entryDate = (e: HistoryEntry) => e.session.endedAt ?? e.session.createdAt;
@@ -68,21 +69,21 @@ function HistoryRow(props: {
   const stretch = entry.kind === 'stretch';
   const duration = s.endedAt && s.startedAt ? formatClock(s.endedAt - s.startedAt, false) : '–';
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex items-center gap-4 phone:gap-1">
       <FocusButton
         focusKey={rowKey(entry)}
         testId={stretch ? `stretch-session-${s.id}` : `session-${s.id}`}
         autoFocus={props.autoFocus}
         flat
         onPress={props.onOpen}
-        className="flex flex-1 items-center gap-10 rounded-[1rem] bg-surface px-8 py-4"
+        className="flex flex-1 items-center gap-10 rounded-[1rem] bg-surface px-8 py-4 phone:min-w-0 phone:flex-wrap phone:gap-x-3 phone:gap-y-0 phone:px-5"
       >
-        <span className="w-[18rem] text-[2rem] text-dim">{formatDate(entryDate(entry))}</span>
-        <span className={cx('w-[12rem] font-display text-[3rem] font-semibold uppercase', stretch && 'text-stretch')}>{title}</span>
-        <span className="tabular flex-1 text-[2rem] text-dim">
+        <span className="w-[18rem] text-[2rem] text-dim phone:order-3 phone:ml-auto phone:w-auto phone:text-[1.75rem]">{formatDate(entryDate(entry))}</span>
+        <span className={cx('w-[12rem] font-display text-[3rem] font-semibold uppercase phone:order-1 phone:w-auto phone:text-[2.75rem]', stretch && 'text-stretch')}>{title}</span>
+        <span className="tabular flex-1 text-[2rem] text-dim phone:order-4 phone:flex-none phone:basis-full">
           {detail} · {duration}
         </span>
-        {s.status === 'ended_early' && <span className="text-[1.75rem] text-ready">Ended early</span>}
+        {s.status === 'ended_early' && <span className="text-[1.75rem] text-ready phone:order-2">Ended early</span>}
       </FocusButton>
       <FocusButton
         focusKey={deleteKey(entry)}
@@ -90,7 +91,7 @@ function HistoryRow(props: {
         label={`Delete ${title} ${stretch ? 'session' : 'workout'} from ${formatDate(entryDate(entry))}`}
         flat
         onPress={props.onDelete}
-        className="flex items-center self-stretch rounded-[1rem] px-6 text-[1.75rem] text-faint"
+        className="flex items-center self-stretch rounded-[1rem] px-6 text-[1.75rem] text-faint phone:px-4 phone:text-dim"
         focusedClassName="bg-surface-2 text-text"
       >
         Delete
@@ -109,7 +110,7 @@ function ConfirmDelete(props: {
   const { title, detail } = entryText(props.entry);
   const stretch = props.entry.kind === 'stretch';
   return (
-    <Overlay title={stretch ? 'Delete this stretch session?' : 'Delete this workout?'} testId="confirm-delete">
+    <Overlay title={stretch ? 'Delete this stretch session?' : 'Delete this workout?'} testId="confirm-delete" onDismiss={props.onCancel}>
       <p className="mb-2 text-[2.25rem]">
         {title} · {formatDate(entryDate(props.entry))} · {detail}
       </p>
@@ -136,7 +137,7 @@ function ConfirmDelete(props: {
 }
 
 export function History() {
-  const { navigate } = useRouter();
+  const { navigate, back } = useRouter();
   const lifts = useAsync(() => api.sessions(HISTORY_LIMIT), []);
   // Separate request: if stretches fail to load, lifting history still shows.
   const stretches = useAsync(() => api.stretchList(HISTORY_LIMIT).catch(() => [] as StretchSessionDto[]), []);
@@ -182,21 +183,28 @@ export function History() {
     }
   }
 
-  if (lifts.error) return <Centered><p className="text-dim">{lifts.error}</p></Centered>;
+  if (lifts.error) {
+    return (
+      <Centered>
+        <p className="text-dim">{lifts.error}</p>
+        <PhoneBack onPress={back} />
+      </Centered>
+    );
+  }
   if (!lifts.data || !stretches.data) return <Centered><p className="text-dim">Loading…</p></Centered>;
   const entries = mergeHistory(lifts.data, stretches.data);
 
   return (
-    <Screen testId="history" title="History">
+    <Screen testId="history" title="History" back={back}>
       {entries.length === 0 ? (
         <Centered>
           <p className="text-dim">No finished workouts yet.</p>
-          <FocusButton autoFocus onPress={() => window.history.back()} className="rounded-2xl bg-surface-2 px-10 py-4">
+          <FocusButton autoFocus onPress={() => window.history.back()} className="rounded-2xl bg-surface-2 px-10 py-4 phone:py-6">
             Back
           </FocusButton>
         </Centered>
       ) : (
-        <FocusGroup focusKey="history-list" className="-mx-4 min-h-0 flex-1 space-y-3 overflow-hidden px-4 py-2">
+        <FocusGroup focusKey="history-list" className="-mx-4 min-h-0 flex-1 space-y-3 overflow-hidden px-4 py-2 phone:flex-none phone:overflow-visible">
           {entries.map((entry, i) => (
             <HistoryRow
               key={entryId(entry)}

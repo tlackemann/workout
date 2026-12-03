@@ -4,6 +4,7 @@ import { STRETCH_HOLD, STRETCH_SETUP, type Settings as SettingsValue } from '../
 import { TEMPLATES } from '../../data/templates.ts';
 import { useAppData } from '../app/AppData.tsx';
 import { useProfiles } from '../app/Profiles.tsx';
+import { useRouter } from '../app/router.tsx';
 import { FocusGroup } from '../components/FocusGroup.tsx';
 import { KeyLegend } from '../components/KeyLegend.tsx';
 import { Screen } from '../components/Screen.tsx';
@@ -144,14 +145,18 @@ function StationsSection({ s, set }: { readonly s: SettingsValue; readonly set: 
       {STATIONS.map((station) => {
         const profile = s.stations[station.tag] ?? { min: 10, max: 200, step: 10 };
         return (
-          <div key={station.tag} className="grid grid-cols-2 gap-3">
+          <div key={station.tag} className="grid grid-cols-2 gap-3 phone:grid-cols-1">
             <StepperRow
               label={`${station.label}: plate`}
               value={`${formatWeight(profile.step)}`}
               onStep={(d) => update(station.tag, clamp(profile.step + d * 2.5, 2.5, 50), profile.max)}
             />
             <StepperRow
-              label="max"
+              label={
+                <>
+                  <span className="hidden phone:inline">{station.label}: </span>max
+                </>
+              }
               value={`${formatWeight(profile.max)}`}
               onStep={(d) => update(station.tag, profile.step, clamp(profile.max + d * 10, 50, 500))}
             />
@@ -177,11 +182,17 @@ const possessive = (name: string) => `${name}’${name.endsWith('s') ? '' : 's'}
 export function Settings() {
   const { settings, updateSettings, saveError } = useAppData();
   const { active } = useProfiles();
+  const { back } = useRouter();
   const set: Update = (patch) => updateSettings({ ...settings, ...patch });
   const props = { s: settings, set };
   return (
-    <Screen testId="settings" title="Settings" aside={saveError ? <span className="text-work">{saveError}</span> : <span className="text-faint">Saves automatically</span>}>
-      <FocusGroup focusKey="settings" className="settings-scroll -mx-4 min-h-0 flex-1 overflow-y-auto px-4 py-2">
+    <Screen
+      testId="settings"
+      title="Settings"
+      aside={saveError ? <span className="text-work">{saveError}</span> : <span className="text-faint">Saves automatically</span>}
+      back={back}
+    >
+      <FocusGroup focusKey="settings" className="settings-scroll -mx-4 min-h-0 flex-1 overflow-y-auto px-4 py-2 phone:flex-none phone:overflow-visible">
         <GroupHeading
           title={active ? `${possessive(active.name)} settings` : 'Your settings'}
           hint="Only this profile. Everyone sets their own."

@@ -13,6 +13,9 @@ export default defineConfig({
     emptyOutDir: true,
     // TV WebViews on Google TV are modern Chromium, but stay conservative.
     target: 'chrome100',
+    // The stylesheet is also read by iPhone Safari, which still needs prefixes
+    // (-webkit-user-select) that a Chrome-only target strips.
+    cssTarget: ['chrome100', 'safari16'],
   },
   server: {
     host: true,

@@ -334,6 +334,44 @@ describe('static SPA serving', () => {
     expect(apiMiss.status).toBe(404);
     expect(await apiMiss.json()).toMatchObject({ success: false, error: 'Not found' });
   });
+
+  it('always revalidates the app shell, and caches the hashed bundles for good', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtv-static-'));
+    mkdirSync(join(dir, 'assets'));
+    mkdirSync(join(dir, 'icons'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><div id="root"></div>');
+    writeFileSync(join(dir, 'manifest.webmanifest'), '{}');
+    writeFileSync(join(dir, 'assets', 'index-abc123.js'), 'console.info(1)');
+    writeFileSync(join(dir, 'icons', 'icon-180.png'), 'png');
+    const withStatic = createApp(makeDeps(), { media, staticDir: dir });
+    const cache = async (path: string) => (await withStatic.request(path)).headers.get('cache-control');
+
+    // The shell names this build's bundles: a stale copy after a deploy would load nothing.
+    expect(await cache('/')).toBe('no-cache');
+    expect(await cache('/index.html')).toBe('no-cache');
+    expect(await cache('/history')).toBe('no-cache');
+    expect(await cache('/manifest.webmanifest')).toBe('no-cache');
+    expect(await cache('/assets/index-abc123.js')).toBe('public, max-age=31536000, immutable');
+    expect(await cache('/icons/icon-180.png')).toBe('public, max-age=86400');
+  });
+
+  it('answers 404 for a bundle that no longer exists, not the app shell', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtv-static-'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><div id="root"></div>');
+    const withStatic = createApp(makeDeps(), { media, staticDir: dir });
+    const gone = await withStatic.request('/assets/index-old999.js');
+    expect(gone.status).toBe(404);
+    expect(await gone.text()).not.toContain('id="root"');
+  });
+
+  it('serves the web app manifest as a manifest', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gymtv-static-'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html>');
+    writeFileSync(join(dir, 'manifest.webmanifest'), '{"name":"Gym TV"}');
+    const res = await createApp(makeDeps(), { media, staticDir: dir }).request('/manifest.webmanifest');
+    expect(res.headers.get('content-type')).toMatch(/manifest\+json|application\/json/);
+    expect(await res.json()).toEqual({ name: 'Gym TV' });
+  });
 });
 
 describe('review regressions (server)', () => {

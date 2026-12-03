@@ -4,18 +4,20 @@ import { loadOptions, step } from '../../../core/loads.ts';
 import type { PlanItem } from '../../../core/plan.ts';
 import { actionItemIndex } from '../../../core/session/cursor.ts';
 import { currentItem } from '../../../core/session/selectors.ts';
-import type { SessionState } from '../../../core/session/types.ts';
+import type { MenuAction, SessionState } from '../../../core/session/types.ts';
 import { api } from '../../app/api.ts';
 import { useAppData } from '../../app/AppData.tsx';
 import { useRouter } from '../../app/router.tsx';
 import { paths } from '../../app/routes.ts';
+import { useWakeLock } from '../../app/useWakeLock.ts';
 import { unlockAudio } from '../../audio/cues.ts';
 import { Centered } from '../../components/Screen.tsx';
+import { SheetTouch } from '../../components/TouchControls.tsx';
 import type { RemoteAction } from '../../input/keymap.ts';
 import { useRemoteKeys } from '../../input/useRemoteKeys.ts';
 import { menuItems } from './menuItems.ts';
 import { ConfirmEnd, PauseMenu, SwapPicker, workoutNotice } from './Overlays.tsx';
-import { PlayerView } from './PlayerView.tsx';
+import { PlayerView, type PlayerControls } from './PlayerView.tsx';
 import { useBackGuard } from './useBackGuard.ts';
 import { useCueAudio } from './useCueAudio.ts';
 import { usePlayerSession } from './usePlayerSession.ts';
@@ -75,11 +77,13 @@ export function Player(props: { readonly id: string }) {
     setEndSelected(false);
   }, [state?.overlay]);
 
+  const running = status === 'ready' && state?.phase !== 'done';
   useCueAudio(state);
   useBackGuard(
     useCallback(() => dispatch({ type: 'BACK', now: Date.now() }), [dispatch]),
-    status === 'ready' && state?.phase !== 'done',
+    running,
   );
+  const keepAwake = useWakeLock(running);
 
   function stepLoad(s: SessionState, direction: 1 | -1, repeat: boolean, at: number) {
     if (repeat && at - lastStep.current < REPEAT_STEP_MS) return;
@@ -91,51 +95,80 @@ export function Player(props: { readonly id: string }) {
     dispatch({ type: 'SET_LOAD', load: step(current, direction, loadOptions(exercise, settings)), now: at });
   }
 
-  function onMain(s: SessionState, action: RemoteAction, repeat: boolean, at: number) {
-    if (action === 'OK') dispatch({ type: 'OK', now: at });
-    else if (action === 'BACK' || action === 'PLAYPAUSE') dispatch({ type: 'BACK', now: at });
-    else if (action === 'LEFT' || action === 'RIGHT') stepLoad(s, action === 'RIGHT' ? 1 : -1, repeat, at);
-    else if (s.phase === 'rest') dispatch({ type: 'ADJ_REPS', delta: action === 'UP' ? 1 : -1, now: at });
+  /**
+   * What the player can be told to do. The remote's keys and the phone's on-screen controls both
+   * go through these, so a tap can never behave differently from the key it stands in for.
+   * Each one is also a user gesture: sound is unlocked and the screen lock is renewed on the way.
+   */
+  function intent<Args extends readonly unknown[]>(run: (s: SessionState, at: number, ...args: Args) => void) {
+    return (...args: Args) => {
+      if (!state || state.phase === 'done') return;
+      unlockAudio();
+      keepAwake();
+      run(state, Date.now(), ...args);
+    };
   }
 
-  function onMenu(s: SessionState, action: RemoteAction, at: number) {
+  const controls: PlayerControls = {
+    primary: intent((_s, at) => dispatch({ type: 'OK', now: at })),
+    back: intent((_s, at) => dispatch({ type: 'BACK', now: at })),
+    stepLoad: intent((s, at, direction: 1 | -1, repeat = false) => stepLoad(s, direction, repeat, at)),
+    stepReps: intent((s, at, delta: 1 | -1) => {
+      if (s.phase === 'rest') dispatch({ type: 'ADJ_REPS', delta, now: at });
+    }),
+    pickMenu: intent((_s, at, action: MenuAction) => dispatch({ type: 'MENU', action, now: at })),
+    pickSwap: intent((_s, at, item: PlanItem) => dispatch({ type: 'SWAP_APPLY', item, now: at })),
+    chooseEnd: intent((_s, at, end: boolean) => dispatch({ type: 'MENU', action: end ? 'confirmEnd' : 'cancel', now: at })),
+  };
+
+  const isArrow = (action: RemoteAction) => action === 'LEFT' || action === 'RIGHT' || action === 'UP' || action === 'DOWN';
+  const moveBy = (action: RemoteAction) => (action === 'DOWN' ? 1 : -1);
+
+  function onMain(s: SessionState, action: RemoteAction, repeat: boolean) {
+    if (action === 'OK') controls.primary();
+    else if (action === 'BACK' || action === 'PLAYPAUSE') controls.back();
+    else if (action === 'LEFT' || action === 'RIGHT') controls.stepLoad(action === 'RIGHT' ? 1 : -1, repeat);
+    else if (s.phase === 'rest') controls.stepReps(action === 'UP' ? 1 : -1);
+  }
+
+  function onMenu(s: SessionState, action: RemoteAction) {
     const items = menuItems(s);
-    if (action === 'UP' || action === 'DOWN') setMenuIndex((i) => wrap(i + (action === 'DOWN' ? 1 : -1), items.length));
-    else if (action === 'OK') dispatch({ type: 'MENU', action: items[menuIndex]?.action ?? 'resume', now: at });
-    else if (action === 'BACK' || action === 'PLAYPAUSE') dispatch({ type: 'BACK', now: at });
+    if (action === 'UP' || action === 'DOWN') setMenuIndex((i) => wrap(i + moveBy(action), items.length));
+    else if (action === 'OK') controls.pickMenu(items[menuIndex]?.action ?? 'resume');
+    else if (action === 'BACK' || action === 'PLAYPAUSE') controls.back();
   }
 
-  function onSwap(action: RemoteAction, at: number) {
+  function onSwap(action: RemoteAction) {
     const list = alternatives.data ?? [];
-    if (action === 'UP' || action === 'DOWN') setSwapIndex((i) => wrap(i + (action === 'DOWN' ? 1 : -1), list.length));
-    else if (action === 'OK' && list[swapIndex]) dispatch({ type: 'SWAP_APPLY', item: list[swapIndex], now: at });
-    else if (action === 'BACK') dispatch({ type: 'BACK', now: at });
+    const picked = list[swapIndex];
+    if (action === 'UP' || action === 'DOWN') setSwapIndex((i) => wrap(i + moveBy(action), list.length));
+    else if (action === 'OK' && picked) controls.pickSwap(picked);
+    else if (action === 'BACK') controls.back();
   }
 
-  function onConfirm(action: RemoteAction, at: number) {
-    if (action === 'LEFT' || action === 'RIGHT' || action === 'UP' || action === 'DOWN') setEndSelected((v) => !v);
-    else if (action === 'OK') dispatch({ type: 'MENU', action: endSelected ? 'confirmEnd' : 'cancel', now: at });
-    else if (action === 'BACK') dispatch({ type: 'BACK', now: at });
+  function onConfirm(action: RemoteAction) {
+    if (isArrow(action)) setEndSelected((v) => !v);
+    else if (action === 'OK') controls.chooseEnd(endSelected);
+    else if (action === 'BACK') controls.back();
   }
+
+  const goHome = () => navigate(paths.home(), { replace: true });
 
   useRemoteKeys((action, { repeat }) => {
     if (!state) {
       // Loading or failed: Back is the only way out.
-      if (action === 'BACK') navigate(paths.home(), { replace: true });
+      if (action === 'BACK') goHome();
       return;
     }
-    if (state.phase === 'done') return;
-    unlockAudio();
-    const at = Date.now();
     switch (state.overlay) {
       case 'none':
-        return onMain(state, action, repeat, at);
+        return onMain(state, action, repeat);
       case 'menu':
-        return onMenu(state, action, at);
+        return onMenu(state, action);
       case 'swap':
-        return onSwap(action, at);
+        return onSwap(action);
       case 'confirmEnd':
-        return onConfirm(action, at);
+        return onConfirm(action);
     }
   });
 
@@ -144,7 +177,8 @@ export function Player(props: { readonly id: string }) {
       <Centered>
         <p className="font-display text-[4rem] font-semibold">Couldn’t load this workout</p>
         <p className="text-dim">{error}</p>
-        <p className="text-faint">Press BACK to go home.</p>
+        <p className="text-faint phone:hidden">Press BACK to go home.</p>
+        <SheetTouch label="Back to Home" onPress={goHome} testId="player-home" />
       </Centered>
     );
   }
@@ -160,10 +194,14 @@ export function Player(props: { readonly id: string }) {
 
   return (
     <>
-      <PlayerView state={state} now={now} saving={saveStatus} />
-      {state.overlay === 'menu' && <PauseMenu items={menuItems(state)} index={menuIndex} notice={workoutNotice(state.notice)} />}
-      {state.overlay === 'swap' && <SwapPicker alternatives={alternatives.data} error={alternatives.error} index={swapIndex} />}
-      {state.overlay === 'confirmEnd' && <ConfirmEnd endSelected={endSelected} />}
+      <PlayerView state={state} now={now} saving={saveStatus} controls={controls} />
+      {state.overlay === 'menu' && (
+        <PauseMenu items={menuItems(state)} index={menuIndex} notice={workoutNotice(state.notice)} onPick={controls.pickMenu} onDismiss={controls.back} />
+      )}
+      {state.overlay === 'swap' && (
+        <SwapPicker alternatives={alternatives.data} error={alternatives.error} index={swapIndex} onPick={controls.pickSwap} onBack={controls.back} />
+      )}
+      {state.overlay === 'confirmEnd' && <ConfirmEnd endSelected={endSelected} onChoose={controls.chooseEnd} onDismiss={controls.back} />}
     </>
   );
 }

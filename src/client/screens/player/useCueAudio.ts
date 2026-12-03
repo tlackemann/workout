@@ -1,13 +1,17 @@
 import { useEffect, useRef } from 'react';
 import { upNext } from '../../../core/session/selectors.ts';
 import type { SessionState } from '../../../core/session/types.ts';
+import { usePageVisible } from '../../app/usePageVisible.ts';
 import { chime, scheduleCountdown } from '../../audio/cues.ts';
 
 /** 3-2-1 + go before every work set; a chime when rest starts and when the workout ends. */
 export function useCueAudio(state: SessionState | null): void {
   const counting =
     state && !state.paused && state.endsAt !== null && (state.phase === 'intro' || (state.phase === 'rest' && upNext(state) !== null));
-  const key = counting ? `${state.phase}:${state.endsAt}` : null;
+  // The audio clock stops while the page is hidden (a locked phone, another app), so pips
+  // scheduled before would play late: drop them, and schedule again from the real time on return.
+  const visible = usePageVisible();
+  const key = counting && visible ? `${state.phase}:${state.endsAt}` : null;
 
   useEffect(() => {
     if (!key || !state?.endsAt) return undefined;

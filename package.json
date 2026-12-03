@@ -20,6 +20,7 @@
     "e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "fetch-media": "node scripts/fetch-media.ts",
+    "make-icons": "node scripts/make-icons.ts",
     "deploy": "bash scripts/deploy.sh"
   },
   "dependencies": {

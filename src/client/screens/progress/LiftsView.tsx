@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { LiftPoint, LiftSeries } from '../../../core/stats/types.ts';
+import { useChartWidth } from '../../app/useChartWidth.ts';
 import { LegendKey } from '../../components/charts/ChartFrame.tsx';
 import { LineChart } from '../../components/charts/LineChart.tsx';
 import { FocusButton } from '../../components/FocusButton.tsx';
 import { FocusGroup } from '../../components/FocusGroup.tsx';
+import { ChevronLeftIcon } from '../../components/icons.tsx';
 import { StatTile } from '../../components/StatTile.tsx';
 import { cx } from '../../lib/cx.ts';
 import { formatShortDate, formatWeight } from '../../lib/format.ts';
@@ -40,7 +42,7 @@ function Tiles(props: { readonly lift: LiftSeries }) {
   const sessions = `${lift.points.length}${lift.prCount ? ` · ${lift.prCount} PR${lift.prCount === 1 ? '' : 's'}` : ''}`;
   if (lift.metric === 'reps') {
     return (
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-3 gap-4 phone:grid-cols-2 phone:gap-3">
         <StatTile compact label="Best set, last time" value={`${latest.bestReps} reps`} />
         <StatTile compact label="All-time best" value={`${lift.best} reps`} />
         <StatTile compact label="Sessions" value={sessions} />
@@ -48,7 +50,7 @@ function Tiles(props: { readonly lift: LiftSeries }) {
     );
   }
   return (
-    <div className="grid grid-cols-4 gap-4">
+    <div className="grid grid-cols-4 gap-4 phone:grid-cols-2 phone:gap-3">
       <StatTile compact label="Est. 1RM, last time" value={`${formatWeight(Math.round(latest.e1rm))} lb`} />
       <StatTile compact label="Best est. 1RM" value={`${formatWeight(Math.round(lift.best))} lb`} />
       <StatTile compact label="Top set" value={`${formatWeight(latest.topLoad)} × ${latest.topReps}`} />
@@ -63,13 +65,17 @@ function Detail(props: { readonly lift: LiftSeries }) {
   const primary = { key: 'value', tone: 'primary' as const, points: lift.points.map((p) => ({ date: p.date, value: valueOf(lift, p) })) };
   const series = loaded ? [primary, { key: 'top', tone: 'secondary' as const, points: lift.points.map((p) => ({ date: p.date, value: p.topLoad })) }] : [primary];
   const marks = lift.points.filter((p) => p.isPr).map((p) => ({ date: p.date, value: valueOf(lift, p) }));
+  // On a phone the chart is drawn for this column's width (the section is the column).
+  const column = useRef<HTMLElement>(null);
+  const width = useChartWidth(column, CHART.width);
   return (
-    <section className="flex min-w-0 flex-1 flex-col gap-4" data-testid="lift-detail">
-      <h2 className="font-display text-[3.5rem] font-bold leading-none" data-testid="lift-title">
+    <section ref={column} className="flex min-w-0 flex-1 flex-col gap-4" data-testid="lift-detail">
+      {/* The phone's picker above already names the lift. */}
+      <h2 className="font-display text-[3.5rem] font-bold leading-none phone:hidden" data-testid="lift-title">
         {lift.name}
       </h2>
       <Tiles lift={lift} />
-      <div className="flex items-center gap-10">
+      <div className="flex items-center gap-10 phone:flex-wrap phone:gap-x-5 phone:gap-y-1">
         <LegendKey shape="line" label={loaded ? 'Estimated 1-rep max' : 'Best set (reps)'} swatch="stroke-text" />
         {loaded && <LegendKey shape="dashed" label="Heaviest set" swatch="stroke-dim" />}
         {marks.length > 0 && <LegendKey shape="dot" label="PR" swatch="fill-good" />}
@@ -78,7 +84,7 @@ function Detail(props: { readonly lift: LiftSeries }) {
         <LineChart
           series={series}
           marks={marks}
-          width={CHART.width}
+          width={width}
           height={CHART.height}
           label={`${lift.name} progress`}
           formatValue={(v) => formatMetric(lift, v)}
@@ -96,11 +102,28 @@ export function LiftsView(props: { readonly lifts: readonly LiftSeries[] }) {
   const selected = props.lifts.find((l) => l.exerciseId === selectedId) ?? props.lifts[0];
   if (!selected) return <p className="text-dim">No lifts logged yet.</p>;
   return (
-    <div className="flex h-full min-h-0 gap-12">
+    <div className="flex h-full min-h-0 gap-12 phone:h-auto phone:flex-col phone:gap-5">
+      {/* Phone: the system's own picker instead of a focus list beside the chart. */}
+      <label className="relative hidden phone:block">
+        <span className="sr-only">Exercise</span>
+        <select
+          value={selected.exerciseId}
+          onChange={(event) => setSelectedId(event.target.value)}
+          data-testid="lift-select"
+          className="h-[7rem] w-full appearance-none rounded-[1rem] border-2 border-line bg-surface pl-5 pr-[5.5rem] font-display text-[3rem] font-semibold text-text"
+        >
+          {props.lifts.map((lift) => (
+            <option key={lift.exerciseId} value={lift.exerciseId}>
+              {lift.name}
+            </option>
+          ))}
+        </select>
+        <ChevronLeftIcon className="pointer-events-none absolute right-5 top-1/2 h-[3rem] w-[3rem] -translate-y-1/2 -rotate-90 text-dim" />
+      </label>
       <FocusGroup
         focusKey="lift-list"
         preferredChildFocusKey={`lift-${selected.exerciseId}`}
-        className="fade-bottom -mx-3 flex w-[30rem] shrink-0 flex-col gap-2 overflow-hidden px-3 py-2"
+        className="fade-bottom -mx-3 flex w-[30rem] shrink-0 flex-col gap-2 overflow-hidden px-3 py-2 phone:hidden"
       >
         {props.lifts.map((lift) => (
           <LiftRow key={lift.exerciseId} lift={lift} selected={lift === selected} onFocused={() => setSelectedId(lift.exerciseId)} />

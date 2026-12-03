@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../core/settings.ts';
-import { api, ApiError, mediaUrl, onProfileGone, setActiveProfile } from './api.ts';
+import { api, ApiError, mediaUrl, onProfileGone, REQUEST_TIMEOUT_MS, setActiveProfile } from './api.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -39,6 +39,40 @@ describe('api client', () => {
   it('turns network failures into a friendly error', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
     await expect(api.settings()).rejects.toMatchObject({ status: 0, message: expect.stringMatching(/reach the server/) });
+  });
+
+  it('gives up on a request that never answers, as a network failure the caller can retry', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_url: string, init: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+            }),
+        ),
+      );
+      const pending = api.home();
+      const outcome = expect(pending).rejects.toMatchObject({ status: 0, message: expect.stringContaining('reach the server') });
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await outcome;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves no timer behind once a request has answered', async () => {
+    vi.useFakeTimers();
+    try {
+      respond(200, { success: true, data: { status: 'ok' }, error: null });
+      await api.home();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('asks for stats in the device time zone', async () => {

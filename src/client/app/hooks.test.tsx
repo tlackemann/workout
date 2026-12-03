@@ -35,6 +35,46 @@ describe('router', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(() => renderHook(() => useRouter())).toThrow(/RouterProvider/);
   });
+
+  describe('back() (the phone’s back chevron)', () => {
+    const wrapper = ({ children }: { children: React.ReactNode }) => <RouterProvider>{children}</RouterProvider>;
+
+    it('steps back through screens the app itself opened', () => {
+      window.history.replaceState(null, '', '/');
+      const historyBack = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+      const { result } = renderHook(() => useRouter(), { wrapper });
+      act(() => result.current.navigate('/history'));
+      act(() => result.current.back());
+      expect(historyBack).toHaveBeenCalledTimes(1);
+      expect(window.location.pathname).toBe('/history'); // the pop itself is the browser's job
+      historyBack.mockRestore();
+    });
+
+    it('goes Home from a screen opened directly: what is behind it is not the app', () => {
+      // A deep link or a reload: whatever the tab's history holds, the app pushed none of it.
+      window.history.pushState(null, '', '/somewhere-else');
+      window.history.pushState(null, '', '/settings');
+      const historyBack = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+      const { result } = renderHook(() => useRouter(), { wrapper });
+      expect(result.current.route.name).toBe('settings');
+      act(() => result.current.back());
+      expect(historyBack).not.toHaveBeenCalled();
+      expect(window.location.pathname).toBe('/');
+      expect(result.current.route.name).toBe('home');
+      historyBack.mockRestore();
+    });
+
+    it('a replace stays at the same depth, so Back still leads out of it', () => {
+      window.history.replaceState(null, '', '/');
+      const historyBack = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+      const { result } = renderHook(() => useRouter(), { wrapper });
+      act(() => result.current.navigate('/progress'));
+      act(() => result.current.navigate('/progress/muscles', { replace: true }));
+      act(() => result.current.back());
+      expect(historyBack).toHaveBeenCalledTimes(1);
+      historyBack.mockRestore();
+    });
+  });
 });
 
 describe('useAsync', () => {

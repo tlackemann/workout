@@ -64,6 +64,45 @@ One-time server setup: Node 24+, `mkdir -p /var/www/workout/data`, then install
 Over plain HTTP the Wake Lock API isn't available (it needs a secure context), so Fully's *Keep screen on*
 is what keeps the TV awake. If you serve the app over HTTPS, Wake Lock works too.
 
+## On a phone
+
+Open the same address on a phone and the app lays itself out for a hand instead of a room: one column,
+controls under the thumb, pages that scroll. Nothing changes on the TV.
+
+- **The players** get on-screen controls for what the remote does: a big button for OK (*Start now* / *Set done* /
+  *Start next set*), − / + beside the weight and the logged reps (◀ ▶ and ▲ ▼), and a menu button for BACK.
+  Pause menu, swap list and "End this workout?" are sheets you tap. The screen stays awake while a workout or
+  stretch is running.
+- **Everywhere else** screens stack into one column, lists scroll with the page, and each screen has a back
+  chevron. Remote-key legends are hidden.
+- **Add it to the Home Screen** (Safari: Share → *Add to Home Screen*) and it opens full screen with its own icon.
+  Opening it always lands on Home; a workout in progress is one tap away on **Resume**.
+
+Things to know:
+
+- **Staying awake needs HTTPS.** Browsers only allow it on a secure address. `tailscale serve` (below) gives you
+  one; over plain `http://192.168…` the phone dims and locks on its usual timer.
+- **Beeps follow the ringer switch** on an iPhone. With the switch on silent there are none. They play over
+  your music rather than pausing it.
+- **It needs the connection** to open and to plan a session. A workout already on screen rides out dropouts:
+  every set is kept on the phone and sent when the server answers again ("Offline" shows in the header).
+- **Portrait is the designed layout.** Turned sideways it still works; it scrolls.
+- A phone and the TV each remember their own profile.
+
+### Reaching it away from home (Tailscale)
+
+The app has no login and should stay off the public internet. [Tailscale](https://tailscale.com) puts the phone
+and the homelab on a private network, and gives the app the HTTPS address the screen-awake feature needs:
+
+1. On the homelab: install Tailscale and sign in (`tailscale up`).
+2. In the Tailscale admin console, on the **DNS** page: turn on **MagicDNS** and **HTTPS Certificates**.
+3. On the homelab: `tailscale serve --bg 8787` (with `sudo` if it says access denied). It keeps running across
+   reboots. `tailscale serve status` shows the address, `https://<machine>.<tailnet>.ts.net`.
+4. On the phone: install Tailscale, sign in to the same account, open that address in Safari and add it to the
+   Home Screen.
+
+Only devices signed in to your tailnet can open it. To stop: `tailscale serve reset`.
+
 ## Using it with the remote
 
 | Screen | ◀ ▶ | ▲ ▼ | OK | Back |
@@ -106,7 +145,7 @@ Profiles keep data apart; they are not a login (see the note on authentication a
 
 ## Customising
 
-- **Settings screen** (also works by touch from a phone at the same URL), in two groups. *Yours*: session length,
+- **Settings screen** (also from a phone, see [On a phone](#on-a-phone)), in two groups. *Yours*: session length,
   timers, stretch holds, sounds, main lifts per day, progression jumps. *The gym, shared by every profile*:
   equipment toggles (dumbbells, pull-up bar and dip bars are already in the library, just switch them on), plate
   inventory, bar weights, dumbbell step, MX 4800 plate size / max per station.
@@ -123,7 +162,7 @@ Profiles keep data apart; they are not a login (see the note on authentication a
 | Domain core (pure, no I/O) | `src/core/` | generator, double progression, plate DP solver, session state machine, summary, progress stats; shared by client and server |
 | Data | `src/data/` | ~80 curated exercises (equipment requirements as AND-of-ORs), PPL slot templates |
 | API | `src/server/` | Hono + Drizzle + SQLite, zod-validated, `{ success, data, error }` envelope, repositories |
-| TV UI | `src/client/` | React + Tailwind v4, 10-foot UI scaled from the viewport, Norigin spatial navigation for menus |
+| TV UI | `src/client/` | React + Tailwind v4, 10-foot UI scaled from the viewport, Norigin spatial navigation for menus; a `phone:` variant re-lays it out for a hand |
 | Media | `public/media/` | start/end frames from free-exercise-db, normalised to 900×600 WebP by `npm run fetch-media` |
 
 - **Profiles** are enforced in the repositories, not in the services. Every request to a profile's data carries
@@ -132,6 +171,10 @@ Profiles keep data apart; they are not a login (see the note on authentication a
   while a single profile exists, and refused (`profile_required`) once there are two: it is never guessed.
   `/api/profiles`, `/api/media` and `/api/health` are not scoped. Settings are stored in two halves, a shared
   `gym_settings` row and a `profile_settings` row per profile, but always travel as one `Settings` object.
+- **Phone mode** is one CSS switch (`@custom-variant phone` in `src/client/styles/index.css`): viewports up to
+  640 px wide, plus phones turned sideways. A TV can't match it. Existing elements only gain `phone:` classes, and
+  phone-only controls are plain buttons that the TV never renders, so the D-pad can't land on them. In the players,
+  keys and taps call the same named intents (`Player.tsx`), so a tap can't behave differently from its key.
 - The **player** is a pure reducer: every event carries `now`, timers are deadlines (never tick counting), and each
   revision is mirrored to localStorage and saved to the server (stale revisions get a 409).
 - The **generator** keeps 1–2 fixed anchor lifts per day and fills accessory slots with a seeded, weighted pick:
@@ -174,10 +217,12 @@ cascade-delete the logged sets. The profiles migration (`drizzle/0002_profiles.s
 ```bash
 npm test               # unit + integration (Vitest)
 npm run coverage       # with coverage report
-npm run e2e            # Playwright: whole sessions driven by remote keys, at 1920×1080 and 960×540@2x
+npm run e2e            # Playwright: whole sessions driven by remote keys at 1920×1080 and 960×540@2x,
+                       # and by taps at a phone viewport (the `phone` project, tests/e2e/phone*.spec.ts)
 npm run typecheck
 npm run db:generate    # after changing src/server/db/schema.ts (review the SQL: see drizzle/0002_profiles.sql)
 npm run fetch-media    # download/normalise frames for new library entries
+npm run make-icons     # re-render the Home Screen icons in public/icons from the app mark
 ```
 
 ## Credits

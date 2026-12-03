@@ -2,6 +2,8 @@
  * Synthesised audio cues (no asset files). Countdown pips are scheduled on the
  * AudioContext clock at phase start so main-thread jank can't delay them.
  */
+import { isPhone } from '../app/phone.ts';
+
 type Ctx = AudioContext;
 
 interface AudioPrefs {
@@ -26,7 +28,7 @@ function audioContextCtor(): typeof AudioContext | null {
   return window.AudioContext ?? w.webkitAudioContext ?? null;
 }
 
-/** Call from a user gesture (the first OK press) so the WebView allows sound. */
+/** Call from a user gesture (a key press, a tap) so the browser allows sound. */
 export function unlockAudio(): void {
   const Ctor = audioContextCtor();
   if (!Ctor) return;
@@ -40,10 +42,14 @@ export function configureAudio(next: AudioPrefs): void {
   syncKeepAlive();
 }
 
-/** HDMI-ARC soundbars sleep after silence and clip the first beep; an inaudible tone keeps them awake. */
+/**
+ * HDMI-ARC soundbars sleep after silence and clip the first beep; an inaudible tone keeps them awake.
+ * A phone has no soundbar: there the tone would only hold the audio output open for nothing.
+ */
 function syncKeepAlive(): void {
   if (!ctx) return;
-  if (prefs.keepAlive && prefs.enabled && !keepAliveNode) {
+  const wanted = prefs.keepAlive && prefs.enabled && !isPhone();
+  if (wanted && !keepAliveNode) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.frequency.value = 30;
@@ -51,7 +57,7 @@ function syncKeepAlive(): void {
     osc.connect(gain).connect(ctx.destination);
     osc.start();
     keepAliveNode = osc;
-  } else if ((!prefs.keepAlive || !prefs.enabled) && keepAliveNode) {
+  } else if (!wanted && keepAliveNode) {
     keepAliveNode.stop();
     keepAliveNode = null;
   }
@@ -73,7 +79,8 @@ function tone(c: Ctx, freq: number, startAt: number, dur: number, peak: number):
 
 function ready(): Ctx | null {
   if (!ctx || !prefs.enabled) return null;
-  if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+  // 'suspended', or iOS's 'interrupted' (a call, another app): ask again each time a cue is due.
+  if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
   return ctx;
 }
 

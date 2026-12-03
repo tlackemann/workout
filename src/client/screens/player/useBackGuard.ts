@@ -9,8 +9,9 @@ const RESERVE = 2;
 /**
  * Keeps guard history entries (same URL) above the player so the TV's Back button,
  * which arrives as a history pop, opens/closes the pause menu instead of leaving.
- * Entries are pushed when the player becomes ready and topped up on each keydown
+ * Entries are pushed when the player becomes ready and topped up on each keydown or tap
  * (a user activation), never inside popstate, which Chrome would mark skippable.
+ * On a phone the same entries turn an edge swipe into "open the pause menu".
  */
 export function useBackGuard(onBack: () => void, enabled: boolean): void {
   const depth = useRef(0);
@@ -38,9 +39,12 @@ export function useBackGuard(onBack: () => void, enabled: boolean): void {
     };
     topUp();
     window.addEventListener('keydown', onKey, true);
+    // The end of a tap is what counts as a gesture on a touch screen (not its start).
+    window.addEventListener('pointerup', topUp, true);
     window.addEventListener('popstate', onPop);
     return () => {
       window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerup', topUp, true);
       window.removeEventListener('popstate', onPop);
     };
   }, [enabled]);

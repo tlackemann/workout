@@ -1,17 +1,19 @@
 import { pause as pauseNavigation, resume as resumeNavigation } from '@noriginmedia/norigin-spatial-navigation';
 import { useCallback, useEffect, useState } from 'react';
-import type { StretchState } from '../../../core/stretch/state.ts';
+import type { StretchMenuAction, StretchState } from '../../../core/stretch/state.ts';
 import type { StretchSessionDto } from '../../app/api.ts';
 import { useRouter } from '../../app/router.tsx';
 import { paths } from '../../app/routes.ts';
+import { useWakeLock } from '../../app/useWakeLock.ts';
 import { unlockAudio } from '../../audio/cues.ts';
 import { Centered } from '../../components/Screen.tsx';
+import { SheetTouch } from '../../components/TouchControls.tsx';
 import type { RemoteAction } from '../../input/keymap.ts';
 import { useRemoteKeys } from '../../input/useRemoteKeys.ts';
 import { ConfirmEnd, PauseMenu } from '../player/Overlays.tsx';
 import { useBackGuard } from '../player/useBackGuard.ts';
 import { STRETCH_END_COPY, stretchMenuItems, stretchNotice } from './stretchMenu.ts';
-import { StretchView } from './StretchView.tsx';
+import { StretchView, type StretchControls } from './StretchView.tsx';
 import { useStretchCues } from './useStretchCues.ts';
 import { useStretchSession } from './useStretchSession.ts';
 
@@ -42,43 +44,61 @@ export function StretchPlayer(props: { readonly id: string }) {
     setEndSelected(false);
   }, [state?.overlay]);
 
+  const running = status === 'ready' && state?.phase !== 'done';
   useStretchCues(state);
   useBackGuard(
     useCallback(() => dispatch({ type: 'BACK', now: Date.now() }), [dispatch]),
-    status === 'ready' && state?.phase !== 'done',
+    running,
   );
+  const keepAwake = useWakeLock(running);
 
-  function onMenu(s: StretchState, action: RemoteAction, at: number) {
+  /** Keys and the phone's on-screen controls both go through these (as in the lifting player). */
+  function intent<Args extends readonly unknown[]>(run: (at: number, ...args: Args) => void) {
+    return (...args: Args) => {
+      if (!state || state.phase === 'done') return;
+      unlockAudio();
+      keepAwake();
+      run(Date.now(), ...args);
+    };
+  }
+
+  const controls: StretchControls = {
+    primary: intent((at) => dispatch({ type: 'OK', now: at })),
+    back: intent((at) => dispatch({ type: 'BACK', now: at })),
+    pickMenu: intent((at, action: StretchMenuAction) => dispatch({ type: 'MENU', action, now: at })),
+    chooseEnd: intent((at, end: boolean) => dispatch({ type: 'MENU', action: end ? 'confirmEnd' : 'cancel', now: at })),
+  };
+
+  function onMenu(s: StretchState, action: RemoteAction) {
     const items = stretchMenuItems(s);
     if (action === 'UP' || action === 'DOWN') setMenuIndex((i) => wrap(i + (action === 'DOWN' ? 1 : -1), items.length));
-    else if (action === 'OK') dispatch({ type: 'MENU', action: items[menuIndex]?.action ?? 'resume', now: at });
-    else if (action === 'BACK' || action === 'PLAYPAUSE') dispatch({ type: 'BACK', now: at });
+    else if (action === 'OK') controls.pickMenu(items[menuIndex]?.action ?? 'resume');
+    else if (action === 'BACK' || action === 'PLAYPAUSE') controls.back();
   }
 
-  function onConfirm(action: RemoteAction, at: number) {
+  function onConfirm(action: RemoteAction) {
     if (action === 'LEFT' || action === 'RIGHT' || action === 'UP' || action === 'DOWN') setEndSelected((v) => !v);
-    else if (action === 'OK') dispatch({ type: 'MENU', action: endSelected ? 'confirmEnd' : 'cancel', now: at });
-    else if (action === 'BACK') dispatch({ type: 'BACK', now: at });
+    else if (action === 'OK') controls.chooseEnd(endSelected);
+    else if (action === 'BACK') controls.back();
   }
+
+  const goHome = () => navigate(paths.home(), { replace: true });
 
   useRemoteKeys((action) => {
     if (!state) {
       // Loading or failed: Back is the only way out.
-      if (action === 'BACK') navigate(paths.home(), { replace: true });
+      if (action === 'BACK') goHome();
       return;
     }
-    if (state.phase === 'done') return;
-    unlockAudio();
-    const at = Date.now();
     switch (state.overlay) {
       case 'none':
-        if (action === 'OK') dispatch({ type: 'OK', now: at });
-        else if (action === 'BACK' || action === 'PLAYPAUSE') dispatch({ type: 'BACK', now: at });
+        if (action === 'OK') controls.primary();
+        else if (action === 'BACK' || action === 'PLAYPAUSE') controls.back();
         return;
       case 'menu':
-        return onMenu(state, action, at);
+        return onMenu(state, action);
       case 'confirmEnd':
-        return onConfirm(action, at);
+        return onConfirm(action);
     }
   });
 
@@ -87,7 +107,8 @@ export function StretchPlayer(props: { readonly id: string }) {
       <Centered>
         <p className="font-display text-[4rem] font-semibold">Couldn’t load this stretch session</p>
         <p className="text-dim">{error}</p>
-        <p className="text-faint">Press BACK to go home.</p>
+        <p className="text-faint phone:hidden">Press BACK to go home.</p>
+        <SheetTouch label="Back to Home" onPress={goHome} testId="player-home" />
       </Centered>
     );
   }
@@ -103,9 +124,13 @@ export function StretchPlayer(props: { readonly id: string }) {
 
   return (
     <>
-      <StretchView state={state} now={now} offline={saveStatus === 'offline'} />
-      {state.overlay === 'menu' && <PauseMenu items={stretchMenuItems(state)} index={menuIndex} notice={stretchNotice(state.notice)} />}
-      {state.overlay === 'confirmEnd' && <ConfirmEnd endSelected={endSelected} copy={STRETCH_END_COPY} />}
+      <StretchView state={state} now={now} offline={saveStatus === 'offline'} controls={controls} />
+      {state.overlay === 'menu' && (
+        <PauseMenu items={stretchMenuItems(state)} index={menuIndex} notice={stretchNotice(state.notice)} onPick={controls.pickMenu} onDismiss={controls.back} />
+      )}
+      {state.overlay === 'confirmEnd' && (
+        <ConfirmEnd endSelected={endSelected} copy={STRETCH_END_COPY} onChoose={controls.chooseEnd} onDismiss={controls.back} />
+      )}
     </>
   );
 }

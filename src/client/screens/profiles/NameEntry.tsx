@@ -3,12 +3,13 @@ import { normalizeProfileName, PROFILE_NAME_MAX, profileNameSchema, sameProfileN
 import { FocusButton, type PressInfo } from '../../components/FocusButton.tsx';
 import { FocusGroup } from '../../components/FocusGroup.tsx';
 import { KeyLegend } from '../../components/KeyLegend.tsx';
+import { SheetTouch } from '../../components/TouchControls.tsx';
 import { cx } from '../../lib/cx.ts';
 import { Overlay } from '../PreviewSheet.tsx';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 /** Shape only: colour and size are added per key (two utilities for one property don't override reliably). */
-const KEY = 'flex h-[4.75rem] items-center justify-center rounded-[0.75rem] font-display font-semibold';
+const KEY = 'flex h-[4.75rem] items-center justify-center rounded-[0.75rem] font-display font-semibold phone:h-[5.75rem]';
 const LETTER_KEY = `${KEY} bg-surface-2 text-[2.75rem]`;
 const WIDE_KEY = `${KEY} col-span-3 text-[2rem]`;
 
@@ -33,6 +34,8 @@ export function NameEntry(props: {
   readonly busy: boolean;
   readonly error: string | null;
   readonly onSubmit: (name: string) => void;
+  /** Phone only: the sheet's Cancel button. The TV cancels with BACK. */
+  readonly onCancel?: () => void;
 }) {
   const [raw, setRaw] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -69,8 +72,12 @@ export function NameEntry(props: {
           {raw.length} / {PROFILE_NAME_MAX}
         </span>
       </div>
-      {/* One flat group: rows of their own would drag ▲▼ back to each row's last key. */}
-      <FocusGroup focusKey="name-keys" boundary className="grid grid-cols-9 gap-2">
+      {/*
+        One flat group: rows of their own would drag ▲▼ back to each row's last key.
+        Nine across on the TV. Seven on a phone, so every key is a full fingertip wide:
+        Space finishes the last letter row, Delete and Done share the row under it.
+      */}
+      <FocusGroup focusKey="name-keys" boundary className="grid grid-cols-9 gap-2 phone:grid-cols-7">
         {LETTERS.map((letter, i) => (
           <FocusButton
             key={letter}
@@ -85,8 +92,8 @@ export function NameEntry(props: {
             {letter}
           </FocusButton>
         ))}
-        <span />
-        <FocusButton focusKey="name-key-space" testId="key-space" flat onPress={once(() => setRaw((r) => typed(r, ' ')))} className={cx(WIDE_KEY, 'bg-surface-2')}>
+        <span className="phone:hidden" />
+        <FocusButton focusKey="name-key-space" testId="key-space" flat onPress={once(() => setRaw((r) => typed(r, ' ')))} className={cx(WIDE_KEY, 'bg-surface-2 phone:col-span-2')}>
           Space
         </FocusButton>
         <FocusButton
@@ -99,7 +106,7 @@ export function NameEntry(props: {
         >
           ⌫ Delete
         </FocusButton>
-        <FocusButton focusKey="name-key-done" testId="key-done" flat onPress={once(submit)} className={cx(WIDE_KEY, 'bg-good text-bg')}>
+        <FocusButton focusKey="name-key-done" testId="key-done" flat onPress={once(submit)} className={cx(WIDE_KEY, 'bg-good text-bg phone:col-span-4')}>
           {props.busy ? 'Saving…' : 'Done'}
         </FocusButton>
       </FocusGroup>
@@ -108,9 +115,10 @@ export function NameEntry(props: {
           {message}
         </p>
       )}
-      <div className="mt-6">
+      <div className="mt-6 phone:mt-0">
         <KeyLegend items={[{ keys: 'OK', label: 'Type' }, { keys: 'BACK', label: 'Cancel' }]} />
       </div>
+      {props.onCancel && <SheetTouch label="Don’t add a profile" onPress={props.onCancel} testId="name-cancel" />}
     </Overlay>
   );
 }

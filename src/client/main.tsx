@@ -8,9 +8,11 @@ import '@fontsource/barlow-condensed/600.css';
 import '@fontsource/barlow-condensed/700.css';
 import './styles/index.css';
 import { App } from './app/App.tsx';
+import { installAudioUnlock } from './audio/unlock.ts';
 import { initNavigation } from './input/navigation.ts';
 
 initNavigation();
+installAudioUnlock();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root');

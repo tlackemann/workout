@@ -3,7 +3,7 @@ import { FocusButton } from '../../components/FocusButton.tsx';
 import { FocusGroup } from '../../components/FocusGroup.tsx';
 import { Overlay } from '../PreviewSheet.tsx';
 
-const OPTION = 'rounded-[1rem] bg-surface-2 px-8 py-4 text-[2.25rem]';
+const OPTION = 'rounded-[1rem] bg-surface-2 px-8 py-4 text-[2.25rem] phone:py-6';
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -26,7 +26,7 @@ export function ConfirmDeleteProfile(props: {
   readonly onConfirm: () => void;
 }) {
   return (
-    <Overlay title={`Delete ${props.profile.name}?`} testId="confirm-delete-profile">
+    <Overlay title={`Delete ${props.profile.name}?`} testId="confirm-delete-profile" onDismiss={props.onCancel}>
       <p className="mb-2 text-[2.25rem]">{lossText(props.profile)}</p>
       <p className="mb-6 text-[2rem] text-dim">The gym’s equipment settings are shared and stay. This can’t be undone.</p>
       <FocusGroup focusKey="confirm-delete-profile" boundary className="grid grid-cols-2 gap-4">

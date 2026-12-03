@@ -47,11 +47,12 @@ export function ExerciseDemo(props: {
       className={cx('relative aspect-[3/2] overflow-hidden rounded-[1.25rem] bg-surface', props.mirrored && '-scale-x-100', props.className)}
       data-mirrored={props.mirrored ? 'true' : undefined}
     >
-      <img src={mediaUrl(exercise.id, 0)} alt={`${exercise.name}: start position`} className="absolute inset-0 h-full w-full object-cover" />
+      {/* On a phone the player sizes this by height, not 3:2: keep the whole pose in view. */}
+      <img src={mediaUrl(exercise.id, 0)} alt={`${exercise.name}: start position`} className="absolute inset-0 h-full w-full object-cover phone:object-contain" />
       <img
         src={mediaUrl(exercise.id, 1)}
         alt={`${exercise.name}: end position`}
-        className="frame-fade absolute inset-0 h-full w-full object-cover"
+        className="frame-fade absolute inset-0 h-full w-full object-cover phone:object-contain"
         style={{ opacity: showEnd ? 1 : 0, transitionDuration: `${FADE_MS}ms` }}
       />
     </div>

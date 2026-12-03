@@ -16,7 +16,8 @@ export interface LineSeries {
 
 const DAY_MS = 86_400_000;
 const MARGIN = { top: 24, right: 150, bottom: 56, left: 90 };
-const MAX_DOTS = 60;
+/** A dot per session only while they have this much room each (60 dots across the TV's 1180-unit chart). */
+const DOT_SPACING = 15.5;
 /** End labels closer than this collide; the secondary one then defers to the legend and tiles. */
 const LABEL_CLEARANCE = 32;
 
@@ -42,6 +43,7 @@ function LineChartImpl(props: {
   const domain = niceDomain(all.map((p) => p.value), { maxTicks: 4 });
   const y = linear([domain.min, domain.max], [plot.bottom, plot.top]);
   const xy = (p: LinePoint) => ({ x: x(p.date), y: y(p.value) });
+  const maxDots = Math.floor((plot.right - plot.left) / DOT_SPACING);
 
   const ends = props.series
     .map((s) => ({ s, end: s.points.at(-1) }))
@@ -72,7 +74,7 @@ function LineChartImpl(props: {
         />
       ))}
       {props.series
-        .filter((s) => s.tone === 'primary' && s.points.length <= MAX_DOTS)
+        .filter((s) => s.tone === 'primary' && s.points.length <= maxDots)
         .flatMap((s) => s.points.map((p) => <circle key={`${s.key}-${p.date}`} cx={xy(p).x} cy={xy(p).y} r="6" strokeWidth="3" className="fill-text stroke-surface" />))}
       {(props.marks ?? []).map((p) => (
         <circle key={`pr-${p.date}`} cx={xy(p).x} cy={xy(p).y} r="11" strokeWidth="3" className="fill-good stroke-surface" data-testid="pr-mark" />

@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 import { FocusButton } from '../../components/FocusButton.tsx';
 import { cx } from '../../lib/cx.ts';
 
-const ROW = 'flex items-center justify-between gap-8 rounded-[1rem] bg-surface px-8 py-4';
+const ROW = 'flex items-center justify-between gap-8 rounded-[1rem] bg-surface px-8 py-4 phone:min-h-[6.5rem] phone:gap-4 phone:px-5 phone:py-3';
+/** Phone, when the value is a name rather than a number: the label gets its own line above the control. */
+const STACKED = 'phone:flex-col phone:items-stretch phone:gap-2 phone:py-4';
 
 /** Labels a run of sections by whose settings they are: one profile's, or the shared gym's. */
 export function GroupHeading(props: { readonly title: string; readonly hint: string; readonly testId?: string }) {
@@ -27,10 +29,10 @@ export function Section(props: { readonly title: string; readonly hint?: string;
 export function ToggleRow(props: { readonly label: string; readonly on: boolean; readonly onToggle: () => void; readonly testId?: string }) {
   return (
     <FocusButton flat onPress={props.onToggle} testId={props.testId} className={ROW}>
-      <span className="text-[2.25rem]">{props.label}</span>
+      <span className="text-[2.25rem] phone:leading-tight">{props.label}</span>
       <span
         className={cx(
-          'rounded-full px-6 py-1 text-[1.75rem] font-semibold',
+          'rounded-full px-6 py-1 text-[1.75rem] font-semibold phone:shrink-0',
           props.on ? 'bg-good text-bg' : 'border-2 border-line text-faint',
         )}
       >
@@ -48,7 +50,7 @@ function StepButton(props: { readonly label: string; readonly onPress: () => voi
         e.stopPropagation();
         props.onPress();
       }}
-      className="flex h-14 w-14 items-center justify-center rounded-full bg-surface-2 font-display text-[2.5rem] text-dim"
+      className="flex h-14 w-14 items-center justify-center rounded-full bg-surface-2 font-display text-[2.5rem] text-dim phone:h-[5.5rem] phone:w-[5.5rem] phone:shrink-0 phone:text-[3rem]"
     >
       {props.label}
     </span>
@@ -57,10 +59,12 @@ function StepButton(props: { readonly label: string; readonly onPress: () => voi
 
 /** ◀▶ adjusts the value (and the − / + buttons do the same for touch). ▲▼ moves between rows. */
 export function StepperRow(props: {
-  readonly label: string;
+  readonly label: ReactNode;
   readonly value: string;
   readonly onStep: (direction: 1 | -1) => void;
   readonly testId?: string;
+  /** Phone only: label above, control across the full width (for values too long to share a line). */
+  readonly stacked?: boolean;
 }) {
   return (
     <FocusButton
@@ -73,19 +77,21 @@ export function StepperRow(props: {
         }
         return true;
       }}
-      className={ROW}
+      className={cx(ROW, props.stacked && STACKED)}
     >
-      <span className="text-[2.25rem]">{props.label}</span>
-      <span className="flex items-center gap-5">
+      <span className="text-[2.25rem] phone:leading-tight">{props.label}</span>
+      <span className={cx('flex items-center gap-5 phone:shrink-0 phone:gap-2', props.stacked && 'phone:justify-between')}>
         <StepButton label="−" onPress={() => props.onStep(-1)} />
-        <span className="tabular min-w-[9rem] text-center font-display text-[2.75rem] font-semibold">{props.value}</span>
+        <span className={cx('tabular min-w-[9rem] text-center font-display text-[2.75rem] font-semibold phone:min-w-[7rem] phone:leading-tight', props.stacked && 'phone:flex-1')}>
+          {props.value}
+        </span>
         <StepButton label="+" onPress={() => props.onStep(1)} />
       </span>
     </FocusButton>
   );
 }
 
-/** Cycle through options with ◀▶ (or tap to advance). */
+/** Cycle through options with ◀▶ (or the − / + buttons by touch). */
 export function ChoiceRow<T extends string>(props: {
   readonly label: string;
   readonly options: readonly { readonly value: T; readonly label: string }[];
@@ -100,7 +106,7 @@ export function ChoiceRow<T extends string>(props: {
     if (next) props.onChange(next.value);
   };
   return (
-    <StepperRow label={props.label} value={props.options[index]?.label ?? '–'} onStep={move} testId={props.testId} />
+    <StepperRow label={props.label} value={props.options[index]?.label ?? '–'} onStep={move} testId={props.testId} stacked />
   );
 }
 

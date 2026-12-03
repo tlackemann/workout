@@ -1,6 +1,18 @@
 @import "tailwindcss";
 
 /*
+ * Phone mode: the app in a hand instead of across the room. Narrow viewports, plus phones turned
+ * sideways. A TV (960×540 or 1920×1080) can never match, whatever pointer its WebView reports.
+ * Use it as `phone:` on elements; the block form is required (the one-line form splits on the comma).
+ * Keep the query in sync with PHONE_QUERY in src/client/app/phone.ts.
+ */
+@custom-variant phone {
+  @media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
+    @slot;
+  }
+}
+
+/*
  * 10-foot UI tokens. Authored at 1920×1080 where 1rem = 16px; the root font-size
  * scales with the viewport so the same layout works on Android TV's 960×540 CSS viewport.
  */
@@ -101,22 +113,71 @@ body {
   display: none;
 }
 
-/* Phones (Settings from the couch): readable size instead of TV scaling, and allow scrolling. */
-@media (pointer: coarse) and (max-width: 1000px) {
-  html {
-    font-size: 7px;
-  }
-  html,
-  body,
-  #root {
-    overflow: auto;
-  }
-  .safe {
-    padding: 2rem;
-  }
-}
-
 /* Long lists scroll with focus; fade the bottom edge so it's obvious there's more. */
 .fade-bottom {
   mask-image: linear-gradient(to bottom, black calc(100% - 5rem), transparent);
+}
+
+/*
+ * Phone mode, global part. These rules are unlayered, so `phone:` utilities can't override them:
+ * their phone versions live here.
+ */
+@variant phone {
+  html {
+    /* The scale the TV's 960×540 viewport gets, so body text lands at 16–18px. */
+    font-size: 8px;
+    -webkit-text-size-adjust: 100%;
+    /* No rubber-band reload: pulling down mid-set must not refresh the page. */
+    overscroll-behavior: none;
+  }
+
+  /* A phone scrolls the page; the TV never does. */
+  html,
+  body,
+  #root {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  body {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+  }
+
+  /* Notch, rounded corners and the home indicator instead of TV overscan. */
+  .safe {
+    padding: max(2rem, env(safe-area-inset-top)) max(2rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom))
+      max(2rem, env(safe-area-inset-left));
+  }
+
+  /* Taps don't move D-pad focus, so the ring would sit on whatever was focused at load. */
+  .focusable.is-focused {
+    outline-color: transparent;
+    transform: none;
+  }
+
+  /* Lists scroll with the page here; nothing is hidden below the fold. */
+  .fade-bottom {
+    mask-image: none;
+  }
+
+  /* A press answers the finger at once. */
+  .focusable:active,
+  .tap:active {
+    transform: scale(0.97);
+    filter: brightness(1.2);
+  }
+}
+
+/* Touch controls that only exist in phone mode (plain buttons: the D-pad must never reach them). */
+.tap {
+  transition: transform 80ms ease-out, filter 80ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tap {
+    transition: none !important;
+  }
 }

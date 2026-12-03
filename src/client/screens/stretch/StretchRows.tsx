@@ -16,10 +16,10 @@ export function StretchRowBody(props: { readonly item: StretchItem; readonly tra
   const def = stretches.get(props.item.stretchId);
   return (
     <>
-      <ExerciseThumb exerciseId={props.item.stretchId} className="h-[3.75rem] shrink-0" />
+      <ExerciseThumb exerciseId={props.item.stretchId} className="h-[3.75rem] shrink-0 phone:h-[5rem]" />
       <div className="min-w-0 flex-1">
-        <div className="truncate font-display text-[2.25rem] font-semibold leading-tight">{def?.name ?? props.item.stretchId}</div>
-        <div className="truncate text-[1.5rem] text-dim">
+        <div className="truncate font-display text-[2.25rem] font-semibold leading-tight phone:whitespace-normal">{def?.name ?? props.item.stretchId}</div>
+        <div className="truncate text-[1.5rem] text-dim phone:whitespace-normal phone:text-[1.75rem]">
           {def ? `${REGION_LABELS[def.region]} · ${timingText(props.item, def.block)}` : ''}
         </div>
       </div>

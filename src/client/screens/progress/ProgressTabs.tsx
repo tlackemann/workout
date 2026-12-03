@@ -21,7 +21,12 @@ export function ProgressTabs(props: { readonly active: ProgressTab }) {
     if (tab !== props.active) navigate(paths.progress(tab), { replace: true });
   };
   return (
-    <FocusGroup focusKey="progress-tabs" className="flex gap-4" preferredChildFocusKey={`tab-${props.active}`}>
+    <FocusGroup
+      focusKey="progress-tabs"
+      // Phone: one row that swipes sideways if the four don't fit (it reaches the screen edges to show it).
+      className="flex gap-4 phone:-mx-[2rem] phone:gap-2 phone:overflow-x-auto phone:px-[2rem] phone:[scrollbar-width:none]"
+      preferredChildFocusKey={`tab-${props.active}`}
+    >
       {PROGRESS_TABS.map((tab) => (
         <FocusButton
           key={tab}
@@ -31,7 +36,7 @@ export function ProgressTabs(props: { readonly active: ProgressTab }) {
           onFocused={() => show(tab)}
           onPress={() => show(tab)}
           className={cx(
-            'rounded-2xl border-b-[0.375rem] px-8 py-3 font-display text-[2.25rem] font-semibold uppercase tracking-wide',
+            'rounded-2xl border-b-[0.375rem] px-8 py-3 font-display text-[2.25rem] font-semibold uppercase tracking-wide phone:shrink-0 phone:px-[1.125rem] phone:py-[1.375rem] phone:text-[2rem]',
             tab === props.active ? 'border-text bg-surface-2 text-text' : 'border-transparent text-dim',
           )}
         >

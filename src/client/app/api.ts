@@ -73,19 +73,37 @@ function headersFor(body: unknown, profileId: number | null): Record<string, str
 const isProfileGone = (data: unknown): boolean =>
   typeof data === 'object' && data !== null && (data as { readonly code?: unknown }).code === PROFILE_NOT_FOUND;
 
+/**
+ * How long a request may stay unanswered. A phone on a weak signal can leave one hanging
+ * for minutes; cut off, it fails like any dropped connection and whoever asked retries
+ * (the players save one request at a time, so a hung one would block every save behind it).
+ */
+export const REQUEST_TIMEOUT_MS = 10_000;
+
 async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
   const profileId = options.profileId === undefined ? activeProfileId : options.profileId;
+  // AbortSignal.timeout() would do, but the TV's WebView may predate it.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let res: Response;
+  let envelope: Envelope<T> | null;
   try {
     res = await fetch(path, {
       method,
       headers: headersFor(body, profileId),
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
     });
+    // Reading the body is part of the wait: a response whose body stalls is cut off too.
+    envelope = (await res.json().catch((error: unknown) => {
+      if (controller.signal.aborted) throw error;
+      return null;
+    })) as Envelope<T> | null;
   } catch {
     throw new ApiError(0, 'Can’t reach the server. Check the network.', null);
+  } finally {
+    clearTimeout(timer);
   }
-  const envelope = (await res.json().catch(() => null)) as Envelope<T> | null;
   if (!res.ok || !envelope?.success) {
     if (isProfileGone(envelope?.data)) profileGoneHandler?.();
     throw new ApiError(res.status, envelope?.error ?? `Request failed (${res.status})`, envelope?.data ?? null);
