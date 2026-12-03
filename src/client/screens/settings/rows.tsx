@@ -4,10 +4,20 @@ import { cx } from '../../lib/cx.ts';
 
 const ROW = 'flex items-center justify-between gap-8 rounded-[1rem] bg-surface px-8 py-4';
 
+/** Labels a run of sections by whose settings they are: one profile's, or the shared gym's. */
+export function GroupHeading(props: { readonly title: string; readonly hint: string; readonly testId?: string }) {
+  return (
+    <header className="mb-6 border-b-2 border-line pb-3" data-testid={props.testId}>
+      <h2 className="font-display text-[3.5rem] font-bold uppercase leading-tight tracking-wide">{props.title}</h2>
+      <p className="text-[1.75rem] text-faint">{props.hint}</p>
+    </header>
+  );
+}
+
 export function Section(props: { readonly title: string; readonly hint?: string; readonly children: ReactNode }) {
   return (
     <section className="mb-10">
-      <h2 className="font-display text-[3rem] font-semibold uppercase tracking-wide text-dim">{props.title}</h2>
+      <h3 className="font-display text-[3rem] font-semibold uppercase tracking-wide text-dim">{props.title}</h3>
       {props.hint && <p className="mb-3 text-[1.75rem] text-faint">{props.hint}</p>}
       <div className="grid gap-3">{props.children}</div>
     </section>

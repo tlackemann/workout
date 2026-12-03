@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type App } from './app.ts';
 import { openDb, type DbHandle } from './db/client.ts';
-import { createRepositories } from './repositories/index.ts';
-import type { Deps } from './services/deps.ts';
+import { createStore } from './repositories/index.ts';
+import type { BaseDeps } from './services/deps.ts';
 import type { SessionDto } from './services/sessionDto.ts';
 import { indexLibrary } from '../core/library/index.ts';
 import { reduce } from '../core/session/reducer.ts';
@@ -24,9 +24,10 @@ let clock: number;
 let ids: number;
 let media: { bundled: string; overrides: string };
 
-function makeDeps(): Deps {
+function makeDeps(): BaseDeps {
   return {
-    repos: createRepositories(handle.db),
+    store: createStore(handle.db),
+    backup: handle.backup,
     library: indexLibrary(LIBRARY),
     templates: TEMPLATES,
     stretchLibrary: indexStretches(STRETCHES),
@@ -107,10 +108,11 @@ describe('basics', () => {
 
   it('hides internal errors behind a generic 500', async () => {
     const deps = makeDeps();
-    const broken = createApp(
-      { ...deps, repos: { ...deps.repos, settings: { ...deps.repos.settings, get: () => { throw new Error('disk on fire'); } } } },
-      { media, log: () => {} },
-    );
+    const brokenRepos = (profileId: number) => {
+      const repos = deps.store.forProfile(profileId);
+      return { ...repos, settings: { ...repos.settings, get: () => { throw new Error('disk on fire'); } } };
+    };
+    const broken = createApp({ ...deps, store: { ...deps.store, forProfile: brokenRepos } }, { media, log: () => {} });
     const res = await call('GET', '/api/settings', undefined, broken);
     expect(res).toMatchObject({ status: 500, error: 'Something went wrong on the server' });
   });

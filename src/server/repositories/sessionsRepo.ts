@@ -5,7 +5,8 @@ import type { Day } from '../../core/days.ts';
 import type { SessionFact } from '../../core/stats/types.ts';
 
 export type SessionRow = typeof sessions.$inferSelect;
-export type NewSessionRow = typeof sessions.$inferInsert;
+/** The owning profile is set by the repository, never by the caller. */
+export type NewSessionRow = Omit<typeof sessions.$inferInsert, 'profileId'>;
 export type SessionStatus = SessionRow['status'];
 
 export const FINISHED: readonly SessionStatus[] = ['completed', 'ended_early'];
@@ -22,29 +23,31 @@ export interface SessionsRepository {
   remove(id: string): void;
 }
 
-export function createSessionsRepo(db: Db): SessionsRepository {
-  const findById = (id: string) => db.select().from(sessions).where(eq(sessions.id, id)).get() ?? null;
+/** One profile's sessions. Another profile's session, even by exact id, is simply not found. */
+export function createSessionsRepo(db: Db, profileId: number): SessionsRepository {
+  const mine = eq(sessions.profileId, profileId);
+  const finished = inArray(sessions.status, [...FINISHED]);
+  const findById = (id: string) => db.select().from(sessions).where(and(eq(sessions.id, id), mine)).get() ?? null;
   return {
     create(row) {
-      db.insert(sessions).values(row).run();
+      db.insert(sessions).values({ ...row, profileId }).run();
       const created = findById(row.id);
       if (!created) throw new Error(`Failed to create session ${row.id}`);
       return created;
     },
     findById,
     findByStatus(status) {
-      return db.select().from(sessions).where(eq(sessions.status, status)).orderBy(desc(sessions.createdAt)).all();
+      return db.select().from(sessions).where(and(eq(sessions.status, status), mine)).orderBy(desc(sessions.createdAt)).all();
     },
     update(id, patch) {
-      db.update(sessions).set(patch).where(eq(sessions.id, id)).run();
+      db.update(sessions).set(patch).where(and(eq(sessions.id, id), mine)).run();
       return findById(id);
     },
     list(limit) {
-      return db.select().from(sessions).where(inArray(sessions.status, [...FINISHED])).orderBy(desc(sessions.createdAt)).limit(limit).all();
+      return db.select().from(sessions).where(and(finished, mine)).orderBy(desc(sessions.createdAt)).limit(limit).all();
     },
     recentFinished(day, limit) {
-      const finished = inArray(sessions.status, [...FINISHED]);
-      const where = day ? and(finished, eq(sessions.day, day)) : finished;
+      const where = day ? and(finished, mine, eq(sessions.day, day)) : and(finished, mine);
       return db.select().from(sessions).where(where).orderBy(desc(sessions.endedAt)).limit(limit).all();
     },
     finishedFacts() {
@@ -58,12 +61,12 @@ export function createSessionsRepo(db: Db): SessionsRepository {
           endedAt: sessions.endedAt,
         })
         .from(sessions)
-        .where(inArray(sessions.status, [...FINISHED]))
+        .where(and(finished, mine))
         .all()
         .filter((row): row is SessionFact => FINISHED.includes(row.status));
     },
     remove(id) {
-      db.delete(sessions).where(eq(sessions.id, id)).run();
+      db.delete(sessions).where(and(eq(sessions.id, id), mine)).run();
     },
   };
 }

@@ -23,28 +23,61 @@ const library = indexLibrary(librarySchema.parse(LIBRARY));
 const stretches = indexStretches(stretchLibrarySchema.parse(STRETCHES));
 const SAVE_DEBOUNCE_MS = 400;
 
+/**
+ * One profile's settings and exercise prefs. Mount it with `key={profileId}`: switching profile
+ * must start from that profile's data, never carry the previous one's state over.
+ */
 export function AppDataProvider(props: {
+  /** Whose data this is. Deferred saves name it explicitly, whoever is active when they go out. */
+  readonly profileId: number;
   readonly initial: { readonly settings: Settings; readonly prefs: Prefs };
   readonly children: ReactNode;
 }) {
+  const { profileId } = props;
   const [settings, setSettings] = useState(props.initial.settings);
   const [prefs, setPrefs] = useState(props.initial.prefs);
   const [saveError, setSaveError] = useState<string | null>(null);
   const timer = useRef(0);
+  const pending = useRef<Settings | null>(null);
+  const mounted = useRef(true);
 
   useEffect(() => configureAudio(settings.audio), [settings.audio]);
 
-  /** Optimistic update; the server write is debounced so held steppers don't spam it. */
-  const updateSettings = useCallback((next: Settings) => {
-    setSettings(next);
+  /** Send the newest unsaved settings now, under this provider's profile. */
+  const flush = useCallback(() => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      api
-        .saveSettings(next)
-        .then(() => setSaveError(null))
-        .catch((err: unknown) => setSaveError(err instanceof Error ? err.message : 'Could not save settings'));
-    }, SAVE_DEBOUNCE_MS);
-  }, []);
+    const next = pending.current;
+    if (!next) return;
+    pending.current = null;
+    api
+      .saveSettings(next, profileId)
+      .then(() => {
+        if (mounted.current) setSaveError(null);
+      })
+      .catch((err: unknown) => {
+        if (mounted.current) setSaveError(err instanceof Error ? err.message : 'Could not save settings');
+      });
+  }, [profileId]);
+
+  // Leaving (profile switch, picker) must not strand a change in the debounce timer.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      flush();
+    };
+  }, [flush]);
+
+  /** Optimistic update; the server write is debounced so held steppers don't spam it. */
+  const updateSettings = useCallback(
+    (next: Settings) => {
+      setSettings(next);
+      pending.current = next;
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(flush, SAVE_DEBOUNCE_MS);
+    },
+    [flush],
+  );
 
   const updatePref = useCallback(async (exerciseId: string, pref: ExercisePref) => {
     const saved = await api.savePref(exerciseId, pref);

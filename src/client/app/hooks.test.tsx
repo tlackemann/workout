@@ -2,6 +2,7 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import { describe, expect, it, vi } from 'vitest';
 import { RouterProvider, useRouter } from './router.tsx';
 import { useAsync } from './useAsync.ts';
+import { useIdleReturn } from './useIdleReturn.ts';
 import { useOverlayHistory } from './useOverlayHistory.ts';
 import { useNow } from '../timer/useNow.ts';
 
@@ -75,6 +76,83 @@ describe('useOverlayHistory', () => {
     act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
     expect(onClose).not.toHaveBeenCalled();
     back.mockRestore();
+  });
+});
+
+describe('useOverlayHistory when its screen goes away', () => {
+  it('gives its entry back if the sheet was still open', () => {
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    const { rerender, unmount } = renderHook(({ open }) => useOverlayHistory(open, vi.fn()), { initialProps: { open: false } });
+    rerender({ open: true });
+    expect(window.history.state).toEqual({ overlay: true });
+    unmount();
+    expect(back).toHaveBeenCalledTimes(1);
+    back.mockRestore();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('leaves history alone once something has navigated on top of the sheet', () => {
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    const { rerender, unmount } = renderHook(({ open }) => useOverlayHistory(open, vi.fn()), { initialProps: { open: false } });
+    rerender({ open: true });
+    window.history.pushState(null, '', '/play/s1');
+    unmount();
+    expect(back).not.toHaveBeenCalled();
+    back.mockRestore();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('does nothing on unmount when no sheet is open', () => {
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    const { unmount } = renderHook(() => useOverlayHistory(false, vi.fn()));
+    unmount();
+    expect(back).not.toHaveBeenCalled();
+    back.mockRestore();
+  });
+});
+
+describe('useIdleReturn', () => {
+  const press = () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+  const touch = () => void window.dispatchEvent(new Event('pointerdown'));
+
+  it('fires once nobody has pressed or touched anything for the whole wait', () => {
+    vi.useFakeTimers();
+    try {
+      const onIdle = vi.fn();
+      renderHook(() => useIdleReturn(onIdle, 1000));
+      vi.advanceTimersByTime(900);
+      press();
+      vi.advanceTimersByTime(900);
+      touch();
+      vi.advanceTimersByTime(900);
+      expect(onIdle).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(200);
+      expect(onIdle).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does nothing while disabled, and starts counting afresh when enabled', () => {
+    vi.useFakeTimers();
+    try {
+      const onIdle = vi.fn();
+      const { rerender, unmount } = renderHook(({ enabled }) => useIdleReturn(onIdle, 1000, enabled), { initialProps: { enabled: false } });
+      vi.advanceTimersByTime(5000);
+      expect(onIdle).not.toHaveBeenCalled();
+      rerender({ enabled: true });
+      vi.advanceTimersByTime(900);
+      expect(onIdle).not.toHaveBeenCalled();
+      rerender({ enabled: false });
+      vi.advanceTimersByTime(5000);
+      expect(onIdle).not.toHaveBeenCalled();
+      rerender({ enabled: true });
+      vi.advanceTimersByTime(1100);
+      expect(onIdle).toHaveBeenCalledTimes(1);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

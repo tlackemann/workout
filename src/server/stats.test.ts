@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type App } from './app.ts';
 import { openDb, type DbHandle } from './db/client.ts';
-import { createRepositories, type Repositories } from './repositories/index.ts';
+import { createStore, type Repositories } from './repositories/index.ts';
 import type { SessionStatus } from './repositories/sessionsRepo.ts';
 import { indexLibrary } from '../core/library/index.ts';
 import type { StatsDto } from '../core/stats/index.ts';
@@ -24,10 +24,11 @@ let app: App;
 
 beforeEach(() => {
   handle = openDb(':memory:', 'drizzle');
-  repos = createRepositories(handle.db);
+  const store = createStore(handle.db);
+  repos = store.forProfile(1);
   const root = mkdtempSync(join(tmpdir(), 'gymtv-stats-'));
   app = createApp(
-    { repos, library: indexLibrary(LIBRARY), templates: TEMPLATES, stretchLibrary: indexStretches(STRETCHES), stretchTemplate: STRETCH_TEMPLATE, now: () => NOW, newId: () => 'x', newSeed: () => 1 },
+    { store, backup: handle.backup, library: indexLibrary(LIBRARY), templates: TEMPLATES, stretchLibrary: indexStretches(STRETCHES), stretchTemplate: STRETCH_TEMPLATE, now: () => NOW, newId: () => 'x', newSeed: () => 1 },
     { media: { bundled: join(root, 'b'), overrides: join(root, 'o') } },
   );
 });

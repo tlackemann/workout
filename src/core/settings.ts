@@ -115,6 +115,51 @@ export function resolveSettings(stored: unknown): Settings {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
+ * Settings that describe the gym itself: one shared copy for every profile.
+ * Every other setting is personal and stored per profile.
+ */
+export const GYM_SETTING_KEYS = [
+  'units',
+  'equipment',
+  'plates',
+  'barWeight',
+  'ezBarWeight',
+  'dumbbellStep',
+  'stations',
+] as const satisfies readonly (keyof Settings)[];
+
+type GymSettingKey = (typeof GYM_SETTING_KEYS)[number];
+export type GymSettings = Pick<Settings, GymSettingKey>;
+export type PersonalSettings = Omit<Settings, GymSettingKey>;
+
+const isGymKey = (key: string): boolean => (GYM_SETTING_KEYS as readonly string[]).includes(key);
+
+/**
+ * Split a stored settings object (possibly older-shaped, never validated here) by key.
+ * Nothing is dropped or defaulted, so moving stored settings can't reset them.
+ */
+export function partitionStoredSettings(stored: unknown): {
+  readonly gym: Record<string, unknown>;
+  readonly personal: Record<string, unknown>;
+} {
+  const entries = isRecord(stored) ? Object.entries(stored) : [];
+  return {
+    gym: Object.fromEntries(entries.filter(([key]) => isGymKey(key))),
+    personal: Object.fromEntries(entries.filter(([key]) => !isGymKey(key))),
+  };
+}
+
+export function splitSettings(settings: Settings): { readonly gym: GymSettings; readonly personal: PersonalSettings } {
+  const { gym, personal } = partitionStoredSettings(settings);
+  return { gym: gym as GymSettings, personal: personal as PersonalSettings };
+}
+
+/** The two stored halves as one object for `resolveSettings`. A key stored on the wrong side is ignored. */
+export function mergeStoredSettings(gymStored: unknown, personalStored: unknown): Record<string, unknown> {
+  return { ...partitionStoredSettings(gymStored).gym, ...partitionStoredSettings(personalStored).personal };
+}
+
+/**
  * One-time upgrade of stored settings. Settings saved before stretching existed have no
  * `stretch` block: switch the recovery gear on (Tom owns it all) and add the block, so this
  * never runs again and gear he later turns off stays off.

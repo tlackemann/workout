@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type App } from './app.ts';
 import { openDb, type DbHandle } from './db/client.ts';
-import { createRepositories, type Repositories } from './repositories/index.ts';
-import type { Deps } from './services/deps.ts';
+import { createStore, type Repositories, type Store } from './repositories/index.ts';
+import type { BaseDeps } from './services/deps.ts';
 import type { StretchSessionDto } from './services/stretchDto.ts';
 import { indexLibrary } from '../core/library/index.ts';
 import { DEFAULT_SETTINGS } from '../core/settings.ts';
@@ -17,15 +17,17 @@ import { STRETCHES } from '../data/stretches.ts';
 import { TEMPLATES } from '../data/templates.ts';
 
 let handle: DbHandle;
+let store: Store;
 let repos: Repositories;
 let app: App;
 let clock: number;
 let ids: number;
 let media: { bundled: string; overrides: string };
 
-function makeDeps(): Deps {
+function makeDeps(): BaseDeps {
   return {
-    repos,
+    store,
+    backup: handle.backup,
     library: indexLibrary(LIBRARY),
     templates: TEMPLATES,
     stretchLibrary: indexStretches(STRETCHES),
@@ -40,7 +42,8 @@ beforeEach(() => {
   clock = Date.UTC(2026, 10, 18, 15);
   ids = 0;
   handle = openDb(':memory:', 'drizzle');
-  repos = createRepositories(handle.db);
+  store = createStore(handle.db);
+  repos = store.forProfile(1);
   const root = mkdtempSync(join(tmpdir(), 'gymtv-stretch-'));
   media = { bundled: join(root, 'bundled'), overrides: join(root, 'overrides') };
   app = createApp(makeDeps(), { media, rateLimit: { limit: 1000, windowMs: 60_000 } });
@@ -231,15 +234,7 @@ describe('home, stats and media', () => {
 });
 
 describe('settings upgrade', () => {
-  it('switches the recovery gear on once for settings saved before stretching existed', () => {
-    const { stretch: _omit, ...old } = DEFAULT_SETTINGS;
-    repos.settings.save({ ...old, equipment: ['barbell'] } as typeof DEFAULT_SETTINGS, clock);
-    expect(repos.settings.migrate(clock)).toBe(true);
-    expect(repos.settings.get().equipment).toEqual(['barbell', 'foam_roller', 'stretch_strap', 'stretch_stick', 'exercise_ball']);
-    repos.settings.save({ ...repos.settings.get(), equipment: ['barbell'] }, clock);
-    expect(repos.settings.migrate(clock)).toBe(false);
-    expect(repos.settings.get().equipment).toEqual(['barbell']);
-  });
+  // The boot-time upgrade of a database that predates stretching is covered in upgrade.test.ts.
 
   it('upgrades settings a TV still running the old app saves (no stretch block)', async () => {
     const { stretch: _omit, ...old } = DEFAULT_SETTINGS;
@@ -250,9 +245,5 @@ describe('settings upgrade', () => {
     // A current client's choices are kept as sent.
     const current = await call<typeof DEFAULT_SETTINGS>('PUT', '/api/settings', { ...DEFAULT_SETTINGS, equipment: ['barbell'] });
     expect(current.data.equipment).toEqual(['barbell']);
-  });
-
-  it('does nothing on a fresh install', () => {
-    expect(repos.settings.migrate(clock)).toBe(false);
   });
 });

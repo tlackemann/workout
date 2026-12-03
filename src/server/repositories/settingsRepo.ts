@@ -1,37 +1,62 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
-import { settings } from '../db/schema.ts';
-import { migrateSettings, resolveSettings, type Settings } from '../../core/settings.ts';
+import { gymSettings, profileSettings } from '../db/schema.ts';
+import { GYM_SETTINGS_ROW } from '../db/upgrades.ts';
+import { mergeStoredSettings, resolveSettings, splitSettings, type PersonalSettings, type Settings } from '../../core/settings.ts';
 
-const ROW_ID = 1;
-
+/**
+ * One profile's view of the settings: the gym half is a single row every profile shares,
+ * the personal half is this profile's own. Callers only ever see the whole `Settings`.
+ */
 export interface SettingsRepository {
   get(): Settings;
+  /** Writes both halves: the personal one for this profile, the gym one for everybody. */
   save(value: Settings, now: number): Settings;
-  /** Apply one-time upgrades to the stored row (run at boot). True if it was rewritten. */
-  migrate(now: number): boolean;
+  /** Only this profile's half (a new profile starting from someone else's choices). */
+  savePersonal(value: PersonalSettings, now: number): void;
 }
 
-export function createSettingsRepo(db: Db): SettingsRepository {
-  const stored = (): unknown => {
-    const row = db.select().from(settings).where(eq(settings.id, ROW_ID)).get();
-    return row ? JSON.parse(row.json) : null;
-  };
-  const save = (value: Settings, now: number): Settings => {
+/** A row that doesn't parse reads as "nothing stored" (defaults), rather than failing every request. */
+function parse(json: string | undefined): unknown {
+  if (json === undefined) return null;
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+export function createSettingsRepo(db: Db, profileId: number): SettingsRepository {
+  const gymStored = () => parse(db.select().from(gymSettings).where(eq(gymSettings.id, GYM_SETTINGS_ROW)).get()?.json);
+  const personalStored = () => parse(db.select().from(profileSettings).where(eq(profileSettings.profileId, profileId)).get()?.json);
+
+  const writeGym = (tx: Db, value: unknown, now: number) => {
     const json = JSON.stringify(value);
-    db.insert(settings)
-      .values({ id: ROW_ID, json, updatedAt: now })
-      .onConflictDoUpdate({ target: settings.id, set: { json, updatedAt: now } })
+    tx.insert(gymSettings)
+      .values({ id: GYM_SETTINGS_ROW, json, updatedAt: now })
+      .onConflictDoUpdate({ target: gymSettings.id, set: { json, updatedAt: now } })
       .run();
-    return value;
   };
+  const writePersonal = (tx: Db, value: unknown, now: number) => {
+    const json = JSON.stringify(value);
+    tx.insert(profileSettings)
+      .values({ profileId, json, updatedAt: now })
+      .onConflictDoUpdate({ target: profileSettings.profileId, set: { json, updatedAt: now } })
+      .run();
+  };
+
   return {
-    get: () => resolveSettings(stored()),
-    save,
-    migrate(now) {
-      const { value, changed } = migrateSettings(stored());
-      if (changed) save(resolveSettings(value), now);
-      return changed;
+    get: () => resolveSettings(mergeStoredSettings(gymStored(), personalStored())),
+    save(value, now) {
+      const { gym, personal } = splitSettings(value);
+      db.transaction((tx) => {
+        writeGym(tx as unknown as Db, gym, now);
+        writePersonal(tx as unknown as Db, personal, now);
+      });
+      return value;
+    },
+    savePersonal(value, now) {
+      writePersonal(db, value, now);
     },
   };
 }

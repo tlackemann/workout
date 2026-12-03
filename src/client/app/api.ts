@@ -1,5 +1,6 @@
 import type { Day, SessionLength } from '../../core/days.ts';
 import type { PlanItem } from '../../core/plan.ts';
+import { PROFILE_HEADER, PROFILE_NOT_FOUND, type ProfileSummary } from '../../core/profile.ts';
 import type { Exposure } from '../../core/progression/types.ts';
 import type { SessionState } from '../../core/session/types.ts';
 import type { ExercisePref, Prefs, Settings } from '../../core/settings.ts';
@@ -10,7 +11,7 @@ import type { SessionDto } from '../../server/services/sessionDto.ts';
 import type { FinishInput } from '../../server/services/stretchService.ts';
 import type { StretchSessionDto } from '../../server/services/stretchDto.ts';
 
-export type { FinishInput, HomeDto, SessionDto, StatsDto, StretchSessionDto };
+export type { FinishInput, HomeDto, ProfileSummary, SessionDto, StatsDto, StretchSessionDto };
 
 /** The TV's own time zone, so days and weeks match the wall clock (the server runs in UTC). */
 function tzQuery(): string {
@@ -38,12 +39,47 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+let activeProfileId: number | null = null;
+let profileGoneHandler: (() => void) | null = null;
+
+/** The profile every later call acts as: this device's choice, sent as a header. */
+export function setActiveProfile(id: number | null): void {
+  activeProfileId = id;
+}
+
+/** Run `handler` when the server says the profile a call named no longer exists. Returns an unsubscribe. */
+export function onProfileGone(handler: () => void): () => void {
+  profileGoneHandler = handler;
+  return () => {
+    if (profileGoneHandler === handler) profileGoneHandler = null;
+  };
+}
+
+interface RequestOptions {
+  /** Overrides the active profile: an explicit id for deferred writes, `null` for calls no profile owns. */
+  readonly profileId?: number | null;
+}
+
+const NO_PROFILE: RequestOptions = { profileId: null };
+
+function headersFor(body: unknown, profileId: number | null): Record<string, string> | undefined {
+  const headers = {
+    ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    ...(profileId === null ? {} : { [PROFILE_HEADER]: String(profileId) }),
+  };
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
+const isProfileGone = (data: unknown): boolean =>
+  typeof data === 'object' && data !== null && (data as { readonly code?: unknown }).code === PROFILE_NOT_FOUND;
+
+async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
+  const profileId = options.profileId === undefined ? activeProfileId : options.profileId;
   let res: Response;
   try {
     res = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers: headersFor(body, profileId),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -51,6 +87,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   const envelope = (await res.json().catch(() => null)) as Envelope<T> | null;
   if (!res.ok || !envelope?.success) {
+    if (isProfileGone(envelope?.data)) profileGoneHandler?.();
     throw new ApiError(res.status, envelope?.error ?? `Request failed (${res.status})`, envelope?.data ?? null);
   }
   return envelope.data as T;
@@ -72,7 +109,9 @@ export const api = {
   saveState: (id: string, state: SessionState) => request<SessionDto>('PUT', `/api/sessions/${id}/state`, { state }),
   summary: (id: string) => request<SessionSummary>('GET', `/api/sessions/${id}/summary`),
   settings: () => request<Settings>('GET', '/api/settings'),
-  saveSettings: (settings: Settings) => request<Settings>('PUT', '/api/settings', settings),
+  /** `profileId` pins a deferred save to the profile it was made under, whoever is active when it goes out. */
+  saveSettings: (settings: Settings, profileId?: number) =>
+    request<Settings>('PUT', '/api/settings', settings, profileId === undefined ? {} : { profileId }),
   prefs: () => request<Prefs>('GET', '/api/prefs'),
   savePref: (exerciseId: string, pref: ExercisePref) =>
     request<ExercisePref>('PUT', `/api/exercises/${exerciseId}/prefs`, pref),
@@ -85,6 +124,11 @@ export const api = {
   startStretch: (id: string) => request<StretchSessionDto>('POST', `/api/stretch/${id}/start`, {}),
   finishStretch: (id: string, outcome: FinishInput) => request<StretchSessionDto>('POST', `/api/stretch/${id}/finish`, outcome),
   deleteStretch: (id: string) => request<{ id: string }>('DELETE', `/api/stretch/${id}`, {}),
+  /** Profiles themselves belong to nobody: these never carry the profile header. */
+  profiles: () => request<ProfileSummary[]>('GET', '/api/profiles', undefined, NO_PROFILE),
+  createProfile: (name: string, copyFrom?: number) =>
+    request<ProfileSummary>('POST', '/api/profiles', { name, copyFrom }, NO_PROFILE),
+  deleteProfile: (id: number) => request<{ id: number }>('DELETE', `/api/profiles/${id}`, {}, NO_PROFILE),
 };
 
 export const mediaUrl = (exerciseId: string, frame: 0 | 1) => `/api/media/${exerciseId}/${frame}`;

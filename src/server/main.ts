@@ -6,7 +6,7 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { openDb } from './db/client.ts';
-import { createRepositories } from './repositories/index.ts';
+import { createStore } from './repositories/index.ts';
 import { indexLibrary } from '../core/library/index.ts';
 import { librarySchema } from '../core/library/schema.ts';
 import { randomSeed } from '../core/prng.ts';
@@ -21,13 +21,11 @@ const library = indexLibrary(librarySchema.parse(LIBRARY));
 const stretchLibrary = indexStretches(stretchLibrarySchema.parse(STRETCHES));
 
 if (config.dbPath !== ':memory:') mkdirSync(dirname(config.dbPath), { recursive: true });
-const handle = openDb(config.dbPath, config.migrationsDir);
-
-const repos = createRepositories(handle.db);
-if (repos.settings.migrate(Date.now())) console.info('[gym-tv] settings upgraded: recovery gear switched on');
+const handle = openDb(config.dbPath, config.migrationsDir, { log: (message) => console.info(`[gym-tv] ${message}`) });
 
 const deps = {
-  repos,
+  store: createStore(handle.db),
+  backup: handle.backup,
   library,
   templates: TEMPLATES,
   stretchLibrary,

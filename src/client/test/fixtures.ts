@@ -1,6 +1,7 @@
 import { generate } from '../../core/generator/generate.ts';
 import { indexLibrary } from '../../core/library/index.ts';
 import type { Plan } from '../../core/plan.ts';
+import type { ProfileSummary } from '../../core/profile.ts';
 import { createSession } from '../../core/session/reducer.ts';
 import type { SessionState } from '../../core/session/types.ts';
 import { DEFAULT_SETTINGS } from '../../core/settings.ts';
@@ -89,4 +90,8 @@ export function stretchDto(overrides: Partial<StretchSessionDto> = {}): StretchS
     endedAt: null,
     ...overrides,
   };
+}
+
+export function profileSummary(overrides: Partial<ProfileSummary> = {}): ProfileSummary {
+  return { id: 1, name: 'Tom', createdAt: NOW - 30 * 86_400_000, workouts: 12, stretches: 3, lastTrainedAt: NOW - 86_400_000, ...overrides };
 }

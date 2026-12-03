@@ -3,11 +3,12 @@ import { EQUIPMENT_CATALOGUE, isEligible, type EquipmentTag } from '../../core/e
 import { STRETCH_HOLD, STRETCH_SETUP, type Settings as SettingsValue } from '../../core/settings.ts';
 import { TEMPLATES } from '../../data/templates.ts';
 import { useAppData } from '../app/AppData.tsx';
+import { useProfiles } from '../app/Profiles.tsx';
 import { FocusGroup } from '../components/FocusGroup.tsx';
 import { KeyLegend } from '../components/KeyLegend.tsx';
 import { Screen } from '../components/Screen.tsx';
 import { formatWeight } from '../lib/format.ts';
-import { ChoiceRow, Section, StepperRow, ToggleRow, clamp } from './settings/rows.tsx';
+import { ChoiceRow, GroupHeading, Section, StepperRow, ToggleRow, clamp } from './settings/rows.tsx';
 
 const STANDARD_PLATES = [45, 35, 25, 10, 5, 2.5] as const;
 const GROUPS = [...new Set(EQUIPMENT_CATALOGUE.map((e) => e.group))];
@@ -125,6 +126,12 @@ function PlatesSection({ s, set }: { readonly s: SettingsValue; readonly set: Up
       {STANDARD_PLATES.map((w) => (
         <StepperRow key={w} label={`${formatWeight(w)} lb plates (pairs)`} value={`${pairsOf(w)}`} onStep={(d) => setPairs(w, clamp(pairsOf(w) + d, 0, 10))} />
       ))}
+      <StepperRow
+        label="Dumbbell step"
+        value={`${formatWeight(s.dumbbellStep)} lb`}
+        onStep={(d) => set({ dumbbellStep: clamp(s.dumbbellStep + d * 2.5, 2.5, 10) })}
+        testId="setting-dumbbell-step"
+      />
     </Section>
   );
 }
@@ -161,26 +168,34 @@ function ProgressionSection({ s, set }: { readonly s: SettingsValue; readonly se
     <Section title="Progression" hint="How much weight to add once every set hits the top of its rep range.">
       <StepperRow label="Upper-body barbell jump" value={`${formatWeight(inc.upper)} lb`} onStep={(d) => set({ increments: { ...inc, upper: clamp(inc.upper + d * 2.5, 2.5, 20) } })} />
       <StepperRow label="Lower-body barbell jump" value={`${formatWeight(inc.lower)} lb`} onStep={(d) => set({ increments: { ...inc, lower: clamp(inc.lower + d * 2.5, 2.5, 30) } })} />
-      <StepperRow label="Dumbbell step" value={`${formatWeight(s.dumbbellStep)} lb`} onStep={(d) => set({ dumbbellStep: clamp(s.dumbbellStep + d * 2.5, 2.5, 10) })} />
     </Section>
   );
 }
 
+const possessive = (name: string) => `${name}’${name.endsWith('s') ? '' : 's'}`;
+
 export function Settings() {
   const { settings, updateSettings, saveError } = useAppData();
+  const { active } = useProfiles();
   const set: Update = (patch) => updateSettings({ ...settings, ...patch });
   const props = { s: settings, set };
   return (
     <Screen testId="settings" title="Settings" aside={saveError ? <span className="text-work">{saveError}</span> : <span className="text-faint">Saves automatically</span>}>
       <FocusGroup focusKey="settings" className="settings-scroll -mx-4 min-h-0 flex-1 overflow-y-auto px-4 py-2">
+        <GroupHeading
+          title={active ? `${possessive(active.name)} settings` : 'Your settings'}
+          hint="Only this profile. Everyone sets their own."
+          testId="settings-personal"
+        />
         <WorkoutSection {...props} />
         <StretchSection {...props} />
         <SoundSection {...props} />
         <AnchorsSection {...props} />
+        <ProgressionSection {...props} />
+        <GroupHeading title="Gym · shared by every profile" hint="The equipment itself. A change here applies to everyone." testId="settings-gym" />
         <EquipmentSection {...props} />
         <PlatesSection {...props} />
         <StationsSection {...props} />
-        <ProgressionSection {...props} />
       </FocusGroup>
       <div className="mt-6">
         <KeyLegend items={[{ keys: '▲ ▼', label: 'Move' }, { keys: '◀ ▶', label: 'Change' }, { keys: 'OK', label: 'Toggle' }, { keys: 'BACK', label: 'Done' }]} />

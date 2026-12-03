@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DAYS, DAY_LABELS, type Day } from '../../core/days.ts';
 import type { Settings } from '../../core/settings.ts';
 import type { Library } from '../../core/library/index.ts';
 import { TEMPLATES } from '../../data/templates.ts';
 import { api, type SessionDto } from '../app/api.ts';
 import { useAppData } from '../app/AppData.tsx';
+import { useProfiles } from '../app/Profiles.tsx';
 import { useRouter } from '../app/router.tsx';
 import { paths } from '../app/routes.ts';
 import { useAsync } from '../app/useAsync.ts';
-import { FocusButton } from '../components/FocusButton.tsx';
+import { FocusButton, type PressInfo } from '../components/FocusButton.tsx';
 import { FocusGroup } from '../components/FocusGroup.tsx';
 import { KeyLegend } from '../components/KeyLegend.tsx';
 import { Centered, Screen } from '../components/Screen.tsx';
@@ -24,6 +25,14 @@ const DAY_FOCUS_BG: Record<Day, string> = {
 };
 const DAY_TEXT: Record<Day, string> = { push: 'text-push', pull: 'text-pull', legs: 'text-legs' };
 
+/**
+ * Home is where a profile choice lands: an OK held a moment too long on the picker must not
+ * also plan or resume a workout here.
+ */
+const fresh = (run: () => void) => (info: PressInfo) => {
+  if (!info.repeat) run();
+};
+
 function anchorNames(day: Day, settings: Settings, library: Library): string[] {
   return TEMPLATES[day].slots
     .filter((s) => s.role === 'anchor')
@@ -37,7 +46,7 @@ function DayTile(props: {
   readonly anchors: readonly string[];
   readonly busy: boolean;
   readonly autoFocus: boolean;
-  readonly onPress: () => void;
+  readonly onPress: (info: PressInfo) => void;
 }) {
   const { day } = props;
   return (
@@ -79,7 +88,7 @@ function StretchBand(props: {
   readonly resuming: boolean;
   readonly autoFocus: boolean;
   readonly busy: boolean;
-  readonly onPress: () => void;
+  readonly onPress: (info: PressInfo) => void;
 }) {
   return (
     <FocusButton
@@ -103,7 +112,7 @@ function StretchBand(props: {
   );
 }
 
-function ResumeBar(props: { readonly session: SessionDto; readonly onPress: () => void }) {
+function ResumeBar(props: { readonly session: SessionDto; readonly onPress: (info: PressInfo) => void }) {
   const state = props.session.state;
   const total = props.session.plan.items.reduce((n, i) => n + i.sets.length, 0);
   const done = state ? state.logs.length + state.skipped.length : 0;
@@ -126,9 +135,13 @@ function ResumeBar(props: { readonly session: SessionDto; readonly onPress: () =
 export function Home() {
   const { navigate } = useRouter();
   const { settings, library } = useAppData();
+  const { active, reload: reloadProfiles } = useProfiles();
   const home = useAsync(() => Promise.all([api.home(), api.sessions(30)]), []);
   const [busy, setBusy] = useState<Day | 'stretch' | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Another device may have added a profile: then this one starts asking who's training too.
+  useEffect(() => void reloadProfiles(), [reloadProfiles]);
 
   async function pick(day: Day) {
     if (busy) return;
@@ -173,8 +186,10 @@ export function Home() {
 
   return (
     <Screen testId="home" title="Gym TV">
-      {info.active && <ResumeBar session={info.active} onPress={() => navigate(paths.play(info.active!.id))} />}
-      <h1 className="mb-6 font-display text-[3rem] font-semibold text-dim">What are we training?</h1>
+      {info.active && <ResumeBar session={info.active} onPress={fresh(() => navigate(paths.play(info.active!.id)))} />}
+      <h1 className="mb-6 font-display text-[3rem] font-semibold text-dim" data-testid="home-heading">
+        What are we training{active ? `, ${active.name}` : ''}?
+      </h1>
       <FocusGroup focusKey="days" className="grid min-h-0 flex-1 grid-cols-3 gap-10">
         {DAYS.map((day) => (
           <DayTile
@@ -185,7 +200,7 @@ export function Home() {
             anchors={anchorNames(day, settings, library)}
             busy={busy === day}
             autoFocus={!info.active && !info.stretch.activeId && info.nextDay === day}
-            onPress={() => void pick(day)}
+            onPress={fresh(() => void pick(day))}
           />
         ))}
       </FocusGroup>
@@ -195,7 +210,7 @@ export function Home() {
         resuming={info.stretch.activeId !== null}
         autoFocus={!info.active && info.stretch.activeId !== null}
         busy={busy === 'stretch'}
-        onPress={() => (info.stretch.activeId ? navigate(paths.stretchPlay(info.stretch.activeId)) : void pickStretch())}
+        onPress={fresh(() => (info.stretch.activeId ? navigate(paths.stretchPlay(info.stretch.activeId)) : void pickStretch()))}
       />
       {error && <p className="mt-6 text-work" role="alert">{error}</p>}
       <div className="mt-10 flex items-end justify-between">
@@ -208,6 +223,15 @@ export function Home() {
           </FocusButton>
           <FocusButton onPress={() => navigate(paths.settings())} testId="go-settings" className="rounded-2xl bg-surface-2 px-8 py-4 text-[2rem]">
             Settings
+          </FocusButton>
+          {/* Last in the row. Always there: it is also how the first extra profile gets added. */}
+          <FocusButton
+            onPress={() => navigate(paths.profiles())}
+            testId="go-profiles"
+            label="Switch profile"
+            className="rounded-2xl bg-surface-2 px-8 py-4 text-[2rem]"
+          >
+            {active ? `${active.name} · Switch` : 'Profiles'}
           </FocusButton>
         </FocusGroup>
         <KeyLegend items={[{ keys: '◀ ▶ ▼', label: 'Choose' }, { keys: 'OK', label: 'Plan workout' }]} />

@@ -12,6 +12,7 @@ export type Route =
   | { readonly name: 'settings' }
   | { readonly name: 'history' }
   | { readonly name: 'progress'; readonly tab: ProgressTab }
+  | { readonly name: 'profiles' }
   | { readonly name: 'notFound' };
 
 const WITH_ID = /^\/(preview|play|summary)\/([A-Za-z0-9-]{1,64})\/?$/;
@@ -25,6 +26,7 @@ export function matchRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'home' };
   if (path === '/settings') return { name: 'settings' };
   if (path === '/history') return { name: 'history' };
+  if (path === '/profiles') return { name: 'profiles' };
   const progress = PROGRESS.exec(path);
   if (progress) {
     const tab = progress[1] ?? 'lifts';
@@ -47,5 +49,6 @@ export const paths = {
   stretchDone: (id: string) => `/stretch/${id}/done`,
   settings: () => '/settings',
   history: () => '/history',
+  profiles: () => '/profiles',
   progress: (tab: ProgressTab = 'lifts') => (tab === 'lifts' ? '/progress' : `/progress/${tab}`),
 };

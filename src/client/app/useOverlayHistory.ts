@@ -23,6 +23,20 @@ export function useOverlayHistory(open: boolean, onBackClose: () => void): void 
     }
   }, [open]);
 
+  // Unmounted with the sheet still open (the screen under it went away, e.g. to the profile
+  // picker): give the entry back so no dead Back press is left behind. Only while it is still
+  // the current entry: a navigation that happened on top of it must not be undone.
+  useEffect(
+    () => () => {
+      const current = window.history.state as { readonly overlay?: boolean } | null;
+      if (!pushed.current || current?.overlay !== true) return;
+      pushed.current = false;
+      ignoreNextPop.current = true;
+      window.history.back();
+    },
+    [],
+  );
+
   useEffect(() => {
     const onPop = () => {
       if (ignoreNextPop.current) {

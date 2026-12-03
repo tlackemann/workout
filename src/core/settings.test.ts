@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { RECOVERY_TAGS } from './equipment.ts';
-import { DEFAULT_SETTINGS, migrateSettings, resolveSettings, settingsSchema } from './settings.ts';
+import {
+  DEFAULT_SETTINGS,
+  GYM_SETTING_KEYS,
+  mergeStoredSettings,
+  migrateSettings,
+  partitionStoredSettings,
+  resolveSettings,
+  settingsSchema,
+  splitSettings,
+} from './settings.ts';
 
 describe('settings', () => {
   it('defaults are valid', () => {
@@ -78,5 +87,48 @@ describe('migrateSettings', () => {
   it('ignores missing or garbage settings (defaults already include the gear)', () => {
     expect(migrateSettings(null).changed).toBe(false);
     expect(migrateSettings('nope').changed).toBe(false);
+  });
+});
+
+describe('gym / personal split', () => {
+  it('puts every setting in exactly one group', () => {
+    const { gym, personal } = splitSettings(DEFAULT_SETTINGS);
+    expect(Object.keys(gym).sort()).toEqual([...GYM_SETTING_KEYS].sort());
+    expect(Object.keys(personal).sort()).toEqual(
+      ['anchors', 'audio', 'changeoverSec', 'defaultLength', 'getReadySec', 'increments', 'stretch'].sort(),
+    );
+    expect([...Object.keys(gym), ...Object.keys(personal)].sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort());
+  });
+
+  it('round-trips: split, store each half, merge back', () => {
+    const custom = {
+      ...DEFAULT_SETTINGS,
+      equipment: ['barbell', 'rack'] as typeof DEFAULT_SETTINGS.equipment,
+      barWeight: 35,
+      changeoverSec: 45,
+      anchors: { push: { 'push.press': 'ohp' }, pull: {}, legs: {} },
+      audio: { enabled: false, volume: 0.3, keepAlive: true },
+    };
+    const { gym, personal } = splitSettings(custom);
+    expect(resolveSettings(mergeStoredSettings(gym, personal))).toEqual(custom);
+  });
+
+  it('partitions an older-shaped stored object without dropping or defaulting anything', () => {
+    const legacy = { barWeight: 35, equipment: ['barbell', 'mx.leg_press'], changeoverSec: 45, somethingOld: true };
+    expect(partitionStoredSettings(legacy)).toEqual({
+      gym: { barWeight: 35, equipment: ['barbell', 'mx.leg_press'] },
+      personal: { changeoverSec: 45, somethingOld: true },
+    });
+  });
+
+  it('treats a missing or broken half as empty', () => {
+    expect(partitionStoredSettings(null)).toEqual({ gym: {}, personal: {} });
+    expect(partitionStoredSettings('nope')).toEqual({ gym: {}, personal: {} });
+    expect(resolveSettings(mergeStoredSettings(null, null))).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('ignores a key stored on the wrong side', () => {
+    const merged = mergeStoredSettings({ barWeight: 35, changeoverSec: 99 }, { changeoverSec: 45, barWeight: 99 });
+    expect(merged).toEqual({ barWeight: 35, changeoverSec: 45 });
   });
 });

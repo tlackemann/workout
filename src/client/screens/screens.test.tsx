@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../core/settings.ts';
-import { activeDto, NO_STRETCH, NOW, sessionDto, statsDto } from '../test/fixtures.ts';
+import { activeDto, NO_STRETCH, NOW, profileSummary, sessionDto, statsDto } from '../test/fixtures.ts';
 import { KEYS, renderAt } from '../test/render.tsx';
 
 const api = vi.hoisted(() => ({
@@ -76,6 +76,42 @@ describe('Home', () => {
     renderAt('/', <Home />);
     fireEvent.click(await screen.findByTestId('go-settings'));
     expect(window.location.pathname).toBe('/settings');
+  });
+});
+
+describe('Home with profiles', () => {
+  beforeEach(() => {
+    api.home.mockResolvedValue({ nextDay: 'push', last: null, active: null, stretch: NO_STRETCH });
+    api.sessions.mockResolvedValue([]);
+  });
+
+  it('greets the profile in use and refreshes the profile list', async () => {
+    const reload = vi.fn(async () => undefined);
+    renderAt('/', <Home />, { profiles: { reload } });
+    await screen.findByTestId('home');
+    expect(screen.getByTestId('home-heading').textContent).toBe('What are we training, Tom?');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the profile switch last in the link row and opens the picker', async () => {
+    renderAt('/', <Home />, { profiles: { active: profileSummary({ id: 2, name: 'Sam' }) } });
+    await screen.findByTestId('home');
+    const links = Array.from(document.querySelectorAll('[data-testid^="go-"]')).map((el) => el.getAttribute('data-testid'));
+    expect(links).toEqual(['go-history', 'go-progress', 'go-settings', 'go-profiles']);
+    expect(screen.getByTestId('go-profiles').textContent).toBe('Sam · Switch');
+    fireEvent.click(screen.getByTestId('go-profiles'));
+    expect(window.location.pathname).toBe('/profiles');
+  });
+
+  it('ignores an OK still held from choosing a profile, then plans on a fresh press', async () => {
+    api.createSession.mockResolvedValue(sessionDto({ id: 'new1' }));
+    renderAt('/', <Home />);
+    await waitFor(() => expect(screen.getByTestId('day-push').getAttribute('data-focused')).toBe('true'));
+    await act(async () => KEYS.ok({ repeat: true }));
+    expect(api.createSession).not.toHaveBeenCalled();
+    await act(async () => KEYS.ok());
+    await waitFor(() => expect(window.location.pathname).toBe('/preview/new1'));
+    expect(api.createSession).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -308,6 +344,30 @@ describe('Settings', () => {
     expect(saved.equipment).toContain('dumbbells');
     expect(saved.defaultLength).toBe('long');
     expect(saved.audio.enabled).toBe(false);
+  });
+
+  it('separates this profile’s settings from the gym everyone shares', () => {
+    renderAt('/settings', <Settings />);
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const personal = screen.getByTestId('settings-personal');
+    const gym = screen.getByTestId('settings-gym');
+    expect(personal.textContent).toContain('Tom’s settings');
+    expect(gym.textContent).toContain('shared by every profile');
+    for (const id of ['setting-length', 'setting-stretch-hold', 'setting-sound']) {
+      expect(follows(personal, screen.getByTestId(id))).toBe(true);
+      expect(follows(screen.getByTestId(id), gym)).toBe(true);
+    }
+    // The gym side: equipment, and the dumbbell step (it says which dumbbells exist).
+    for (const id of ['equip-barbell', 'equip-foam_roller', 'setting-dumbbell-step']) expect(follows(gym, screen.getByTestId(id))).toBe(true);
+    expect(follows(screen.getByText('Progression'), gym)).toBe(true);
+    expect(follows(screen.getByText('Main lifts'), gym)).toBe(true);
+    expect(follows(gym, screen.getByText('Bar & plates'))).toBe(true);
+    expect(follows(gym, screen.getByText('MX 4800 stacks'))).toBe(true);
+  });
+
+  it('names whoever’s settings these are', () => {
+    renderAt('/settings', <Settings />, { profiles: { active: profileSummary({ id: 2, name: 'Chris' }) } });
+    expect(screen.getByTestId('settings-personal').textContent).toContain('Chris’ settings');
   });
 
   it('BACK-free: keyboard arrows on a focused stepper are handled by spatial nav (no crash)', () => {

@@ -1,10 +1,16 @@
 import { useFocusable } from '@noriginmedia/norigin-spatial-navigation';
 import { useEffect, type ReactNode } from 'react';
+import { isRepeatedKey } from '../input/navigation.ts';
 import { cx } from '../lib/cx.ts';
+
+export interface PressInfo {
+  /** True for the auto-repeats of a held OK. A touch or click is never a repeat. */
+  readonly repeat: boolean;
+}
 
 export interface FocusButtonProps {
   readonly children: ReactNode;
-  readonly onPress?: () => void;
+  readonly onPress?: (info: PressInfo) => void;
   /** Return false to stop spatial navigation for that direction (e.g. a stepper consuming ◀▶). */
   readonly onArrow?: (direction: 'left' | 'right' | 'up' | 'down') => boolean;
   readonly onFocused?: () => void;
@@ -24,7 +30,7 @@ export interface FocusButtonProps {
 export function FocusButton(props: FocusButtonProps) {
   const { ref, focused, focusSelf } = useFocusable<object, HTMLDivElement>({
     focusKey: props.focusKey,
-    onEnterPress: () => props.onPress?.(),
+    onEnterPress: () => props.onPress?.({ repeat: isRepeatedKey() }),
     onArrowPress: (direction) => props.onArrow?.(direction as 'left' | 'right' | 'up' | 'down') ?? true,
     onFocus: () => {
       ref.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -46,7 +52,7 @@ export function FocusButton(props: FocusButtonProps) {
       aria-pressed={undefined}
       data-focused={focused ? 'true' : 'false'}
       data-testid={props.testId}
-      onClick={() => props.onPress?.()}
+      onClick={() => props.onPress?.({ repeat: false })}
       className={cx('focusable', focused && 'is-focused', focused && props.focusedClassName, props.flat && 'focus-flat', props.className)}
     >
       {props.children}

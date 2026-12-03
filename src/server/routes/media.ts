@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { fail } from '../http.ts';
-import type { Deps } from '../services/deps.ts';
+import type { BaseDeps } from '../services/deps.ts';
 import { validate } from './validate.ts';
 
 export interface MediaDirs {
@@ -38,7 +38,8 @@ export async function resolveFrame(dirs: MediaDirs, exerciseId: string, freeDbId
   return (await exists(bundled)) ? { path: bundled, type: TYPES.webp!, override: false } : null;
 }
 
-export function mediaRoutes(deps: Deps, dirs: MediaDirs) {
+/** Exercise photos are the same for every profile: not scoped. */
+export function mediaRoutes(deps: Pick<BaseDeps, 'library' | 'stretchLibrary'>, dirs: MediaDirs) {
   return new Hono().get('/:id/:frame', validate('param', params), async (c) => {
     const { id, frame } = c.req.valid('param');
     // Exercise and stretch ids never collide (checked by the data tests).

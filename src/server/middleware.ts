@@ -1,5 +1,8 @@
 import type { MiddlewareHandler } from 'hono';
+import { PROFILE_HEADER } from '../core/profile.ts';
 import { fail } from './http.ts';
+import { scopedDeps, type BaseDeps, type ScopedEnv } from './services/deps.ts';
+import { resolveProfileId } from './services/profileService.ts';
 
 interface Window {
   readonly start: number;
@@ -28,3 +31,16 @@ export const requireJson: MiddlewareHandler = async (c, next) => {
   if (!type.toLowerCase().startsWith('application/json')) return fail(c, 415, 'Expected application/json');
   return next();
 };
+
+/**
+ * Ties the request to one profile (from the `x-profile-id` header) and hands its handlers
+ * repositories that can only see that profile's data. The same URL answers differently per
+ * profile, so nothing here may be cached.
+ */
+export function profileScope(base: BaseDeps): MiddlewareHandler<ScopedEnv> {
+  return async (c, next) => {
+    c.set('deps', scopedDeps(base, resolveProfileId(base, c.req.header(PROFILE_HEADER))));
+    c.header('Cache-Control', 'no-store');
+    await next();
+  };
+}

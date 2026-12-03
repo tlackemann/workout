@@ -7,7 +7,7 @@ export async function press(page: Page, key: string, times = 1): Promise<void> {
 export const phase = (page: Page) => page.getByTestId('player');
 export const stretchPhase = (page: Page) => page.getByTestId('stretch-player');
 
-const HOME_LINKS = ['go-history', 'go-progress', 'go-settings'] as const;
+const HOME_LINKS = ['go-history', 'go-progress', 'go-settings', 'go-profiles'] as const;
 
 /** From Home: ▼ past the Stretch band to the link row, then sideways onto `link`. */
 export async function focusHomeLink(page: Page, link: (typeof HOME_LINKS)[number]): Promise<void> {
@@ -28,6 +28,11 @@ export async function focusHomeLink(page: Page, link: (typeof HOME_LINKS)[number
 /** Plan + start the focused day at Quick length, using only remote keys. */
 export async function startQuickWorkout(page: Page): Promise<void> {
   await page.goto('/');
+  await startQuickFromHome(page);
+}
+
+/** The same, from a Home that is already showing (with a day tile focused). */
+export async function startQuickFromHome(page: Page): Promise<void> {
   await expect(page.getByTestId('home')).toBeVisible();
   await press(page, 'Enter');
   await expect(page.getByTestId('preview')).toBeVisible();

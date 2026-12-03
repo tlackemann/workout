@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { sessions, setLogs } from '../db/schema.ts';
 import { FINISHED } from './sessionsRepo.ts';
@@ -59,10 +59,21 @@ function groupExposures(rows: readonly LogRow[]): ExerciseHistory {
   );
 }
 
-export function createSetLogsRepo(db: Db): SetLogsRepository {
+const LOG_COLUMNS = getTableColumns(setLogs);
+
+/**
+ * One profile's set logs. A log has no profile of its own: it belongs to whoever owns its session,
+ * so every read joins `sessions` and a write is refused for a session this profile doesn't own.
+ */
+export function createSetLogsRepo(db: Db, profileId: number): SetLogsRepository {
+  const mine = eq(sessions.profileId, profileId);
+  const owns = (sessionId: string) =>
+    db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, sessionId), mine)).get() !== undefined;
+  const logsOfMine = () => db.select(LOG_COLUMNS).from(setLogs).innerJoin(sessions, eq(sessions.id, setLogs.sessionId));
   return {
     upsertMany(sessionId, logs) {
       if (logs.length === 0) return;
+      if (!owns(sessionId)) throw new Error(`Session ${sessionId} does not belong to profile ${profileId}`);
       db.transaction((tx) => {
         for (const log of logs) {
           const values = { sessionId, ...log };
@@ -77,10 +88,8 @@ export function createSetLogsRepo(db: Db): SetLogsRepository {
       });
     },
     forSession(sessionId) {
-      return db
-        .select()
-        .from(setLogs)
-        .where(eq(setLogs.sessionId, sessionId))
+      return logsOfMine()
+        .where(and(eq(setLogs.sessionId, sessionId), mine))
         .orderBy(asc(setLogs.position), asc(setLogs.setIndex))
         .all()
         .map(toSetLog);
@@ -96,13 +105,12 @@ export function createSetLogsRepo(db: Db): SetLogsRepository {
         })
         .from(setLogs)
         .innerJoin(sessions, eq(sessions.id, setLogs.sessionId))
-        .where(and(eq(setLogs.kind, 'working'), inArray(sessions.status, [...FINISHED])))
+        .where(and(eq(setLogs.kind, 'working'), inArray(sessions.status, [...FINISHED]), mine))
         .all();
     },
     history(excludeSessionId) {
-      const query = db.select().from(setLogs);
-      const rows = excludeSessionId ? query.where(ne(setLogs.sessionId, excludeSessionId)).all() : query.all();
-      return groupExposures(rows);
+      const where = excludeSessionId ? and(mine, ne(setLogs.sessionId, excludeSessionId)) : mine;
+      return groupExposures(logsOfMine().where(where).all());
     },
   };
 }

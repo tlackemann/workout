@@ -178,6 +178,34 @@ describe('Player', () => {
     expect(phase()).toBe('work');
   });
 
+  it('goes home when the server no longer has the session (404) instead of retrying forever', async () => {
+    const { ApiError } = await import('../../app/api.ts');
+    api.saveState.mockRejectedValue(new ApiError(404, 'Session not found', null));
+    await mount();
+    act(() => KEYS.ok());
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(api.saveState).toHaveBeenCalledTimes(1);
+  });
+
+  it('a save that fails after the player has gone doesn’t start a retry loop', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let fail: (reason: Error) => void = () => undefined;
+      api.saveState.mockImplementation(() => new Promise((_resolve, reject) => (fail = reject)));
+      api.session.mockResolvedValue(activeDto());
+      const view = renderAt('/play/s1', <Player id="s1" />);
+      await screen.findByTestId('player');
+      act(() => KEYS.ok());
+      await waitFor(() => expect(api.saveState).toHaveBeenCalledTimes(1));
+      view.unmount();
+      await act(async () => fail(new Error('network down')));
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(api.saveState).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sends you home if the session is not active', async () => {
     api.session.mockResolvedValue(sessionDto({ status: 'completed' }));
     renderAt('/play/s1', <Player id="s1" />);

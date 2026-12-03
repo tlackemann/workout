@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, mediaUrl } from './api.ts';
+import { DEFAULT_SETTINGS } from '../../core/settings.ts';
+import { api, ApiError, mediaUrl, onProfileGone, setActiveProfile } from './api.ts';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setActiveProfile(null);
+});
+
+const lastCall = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)! as [string, RequestInit];
+const headersOf = (init: RequestInit) => (init.headers ?? {}) as Record<string, string>;
 
 function respond(status: number, body: unknown) {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })));
@@ -46,3 +53,66 @@ describe('api client', () => {
     expect(mediaUrl('bench-press', 1)).toBe('/api/media/bench-press/1');
   });
 });
+
+describe('api client and profiles', () => {
+  it('sends no profile header until somebody is chosen', async () => {
+    respond(200, { success: true, data: {}, error: null });
+    await api.home();
+    expect(lastCall()[1].headers).toBeUndefined();
+  });
+
+  it('acts as the active profile on every call, reads and writes alike', async () => {
+    respond(200, { success: true, data: {}, error: null });
+    setActiveProfile(2);
+    await api.home();
+    expect(headersOf(lastCall()[1])).toEqual({ 'x-profile-id': '2' });
+    await api.start('s1');
+    expect(headersOf(lastCall()[1])).toEqual({ 'content-type': 'application/json', 'x-profile-id': '2' });
+  });
+
+  it('pins a settings save to the profile it was made under', async () => {
+    respond(200, { success: true, data: DEFAULT_SETTINGS, error: null });
+    setActiveProfile(2);
+    await api.saveSettings(DEFAULT_SETTINGS, 1);
+    expect(headersOf(lastCall()[1])['x-profile-id']).toBe('1');
+    await api.saveSettings(DEFAULT_SETTINGS);
+    expect(headersOf(lastCall()[1])['x-profile-id']).toBe('2');
+  });
+
+  it('lists, creates and deletes profiles without acting as anyone', async () => {
+    respond(200, { success: true, data: [], error: null });
+    setActiveProfile(2);
+    await api.profiles();
+    expect(lastCall()[0]).toBe('/api/profiles');
+    expect(lastCall()[1].headers).toBeUndefined();
+
+    await api.createProfile('Sam', 1);
+    expect(lastCall()[0]).toBe('/api/profiles');
+    expect(lastCall()[1]).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/json' } });
+    expect(JSON.parse(lastCall()[1].body as string)).toEqual({ name: 'Sam', copyFrom: 1 });
+
+    await api.deleteProfile(3);
+    expect(lastCall()[0]).toBe('/api/profiles/3');
+    // The empty JSON body satisfies the server's JSON-only write guard.
+    expect(lastCall()[1]).toMatchObject({ method: 'DELETE', headers: { 'content-type': 'application/json' }, body: '{}' });
+  });
+
+  it('reports a profile the server no longer knows, and only that', async () => {
+    const gone = vi.fn();
+    const stop = onProfileGone(gone);
+    setActiveProfile(7);
+
+    respond(404, { success: false, data: null, error: 'Session not found' });
+    await expect(api.session('nope')).rejects.toMatchObject({ status: 404 });
+    expect(gone).not.toHaveBeenCalled();
+
+    respond(404, { success: false, data: { code: 'profile_not_found' }, error: 'Profile not found' });
+    await expect(api.home()).rejects.toMatchObject({ status: 404, message: 'Profile not found' });
+    expect(gone).toHaveBeenCalledTimes(1);
+
+    stop();
+    await expect(api.home()).rejects.toBeInstanceOf(ApiError);
+    expect(gone).toHaveBeenCalledTimes(1);
+  });
+});
+

@@ -40,6 +40,8 @@ export function usePlayerSession(id: string, onFinished: () => void) {
   const savedRev = useRef(-1);
   const inFlight = useRef(false);
   const retry = useRef(0);
+  /** False once the player has unmounted: nothing may write or re-arm a retry after that. */
+  const alive = useRef(true);
   const finished = useRef(onFinished);
   finished.current = onFinished;
   const now = useNow(250);
@@ -95,23 +97,29 @@ export function usePlayerSession(id: string, onFinished: () => void) {
   const flush = useCallback(async (): Promise<void> => {
     window.clearTimeout(retry.current);
     const s = latest.current;
-    if (!s || s.rev <= savedRev.current || inFlight.current) return;
+    if (!alive.current || !s || s.rev <= savedRev.current || inFlight.current) return;
     inFlight.current = true;
     setSaveStatus('saving');
     let again = false;
     try {
       await api.saveState(id, s);
       savedRev.current = Math.max(savedRev.current, s.rev);
+      if (s.phase === 'done') clearLocal(id);
+      if (!alive.current) return;
       setSaveStatus('saved');
       if (s.phase === 'done') {
-        clearLocal(id);
         finished.current();
         return;
       }
       again = true;
     } catch (err) {
+      // A request that outlives the player (unmounted mid-save) must not start a retry loop.
+      if (!alive.current) return;
       if (resolveConflict(err)) again = true;
-      else {
+      else if (err instanceof ApiError && err.status === 404) {
+        // Not there (deleted, or not this profile's): retrying can never succeed.
+        setStatus('gone');
+      } else {
         setSaveStatus('offline');
         retry.current = window.setTimeout(() => void flush(), RETRY_MS);
       }
@@ -132,7 +140,13 @@ export function usePlayerSession(id: string, onFinished: () => void) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state?.rev, flush]);
 
-  useEffect(() => () => window.clearTimeout(retry.current), []);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      window.clearTimeout(retry.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (state && !state.paused && state.endsAt !== null && now >= state.endsAt) dispatch({ type: 'TICK', now });

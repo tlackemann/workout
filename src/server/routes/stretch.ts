@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { SESSION_LENGTHS } from '../../core/days.ts';
 import { fail, ok } from '../http.ts';
-import type { Deps } from '../services/deps.ts';
+import type { ScopedEnv } from '../services/deps.ts';
 import * as svc from '../services/stretchService.ts';
 import { toStretchDto } from '../services/stretchDto.ts';
 import { validate } from './validate.ts';
@@ -22,23 +22,24 @@ const finishBody = z.object({
   endedAt: z.number().int().positive().optional(),
 });
 
-export function stretchRoutes(deps: Deps) {
-  return new Hono()
-    .get('/', validate('query', listQuery), (c) => ok(c, svc.list(deps, c.req.valid('query').limit ?? DEFAULT_LIST)))
+export function stretchRoutes() {
+  return new Hono<ScopedEnv>()
+    .get('/', validate('query', listQuery), (c) => ok(c, svc.list(c.var.deps, c.req.valid('query').limit ?? DEFAULT_LIST)))
     .post('/', validate('json', lengthBody), (c) => {
+      const deps = c.var.deps;
       const length = c.req.valid('json').length ?? deps.repos.settings.get().defaultLength;
       return ok(c, svc.createPlanned(deps, length), 201);
     })
     .get('/:id', validate('param', idParam), (c) => {
-      const row = deps.repos.stretch.findById(c.req.valid('param').id);
+      const row = c.var.deps.repos.stretch.findById(c.req.valid('param').id);
       return row ? ok(c, toStretchDto(row)) : fail(c, 404, 'Stretch session not found');
     })
-    .delete('/:id', validate('param', idParam), (c) => ok(c, svc.removeFinished(deps, c.req.valid('param').id)))
+    .delete('/:id', validate('param', idParam), (c) => ok(c, svc.removeFinished(c.var.deps, c.req.valid('param').id)))
     .post('/:id/reroll', validate('param', idParam), validate('json', lengthBody), (c) =>
-      ok(c, svc.reroll(deps, c.req.valid('param').id, c.req.valid('json').length)),
+      ok(c, svc.reroll(c.var.deps, c.req.valid('param').id, c.req.valid('json').length)),
     )
-    .post('/:id/start', validate('param', idParam), (c) => ok(c, svc.start(deps, c.req.valid('param').id)))
+    .post('/:id/start', validate('param', idParam), (c) => ok(c, svc.start(c.var.deps, c.req.valid('param').id)))
     .post('/:id/finish', validate('param', idParam), validate('json', finishBody), (c) =>
-      ok(c, svc.finish(deps, c.req.valid('param').id, c.req.valid('json'))),
+      ok(c, svc.finish(c.var.deps, c.req.valid('param').id, c.req.valid('json'))),
     );
 }

@@ -17,8 +17,11 @@ export function fail<T = null>(c: Context, status: ContentfulStatusCode, error: 
 
 export class HttpError extends Error {
   readonly status: ContentfulStatusCode;
-  constructor(status: ContentfulStatusCode, message: string) {
+  /** Sent as the envelope's `data` (e.g. `{ code }` so a client can react to a specific failure). */
+  readonly data: unknown;
+  constructor(status: ContentfulStatusCode, message: string, data: unknown = null) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }

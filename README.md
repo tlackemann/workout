@@ -28,7 +28,8 @@ docker build -t gym-tv .
 docker run -d --name gym-tv -p 8787:8787 -v gym-tv-data:/data --restart unless-stopped gym-tv
 ```
 
-Everything persistent lives in `/data`: the SQLite database and optional photo overrides.
+Everything persistent lives in `/data`: the SQLite database, its automatic copies in `/data/backups`
+(see [Backups](#backups)) and optional photo overrides.
 Without Docker: `npm ci && npm run build && npm start`.
 
 ### Deploying to the homelab over SSH
@@ -74,17 +75,41 @@ is what keeps the TV awake. If you serve the app over HTTPS, Wake Lock works too
 | Player: rest | weight | reps | start next set now | pause menu |
 | Pause menu | — | move | Resume · +30 s · skip set/warm-ups/exercise · swap · end | resume |
 | Progress | switch view (Lifts · Consistency · Sessions · Muscles) | Lifts: pick an exercise | — | home |
+| Who's training? | ▶ Delete | move | choose that profile | back (if someone is already chosen) |
+| New profile | move across the letters | move | type the letter · Done | cancel |
 
 The normal flow needs only **one OK per set**: the log is pre-filled with the target and auto-saves when rest
 ends. If you missed reps, press ▼ while resting. Leaving mid-workout is safe: Home shows **Resume**, a reload
 restores the exact set and remaining rest (paused), and walking away for a long time advances one phase then
 pauses.
 
+## Profiles
+
+Everyone who trains gets a profile: their own history, progress, "Next up", favourites and bans, and their own
+personal settings. The first profile is **Tom** and owns everything logged before profiles existed.
+
+- **Switching.** Home shows whose it is ("What are we training, Tom?") and the last button on the bottom row
+  opens **Who's training?**. Once there are two or more profiles, that picker also appears when the app loads
+  and after about ten minutes without a key press, with the last-used profile already focused (one OK).
+  It never interrupts a workout or stretch in progress. With a single profile it never shows.
+- **Adding.** *Add profile* opens a letter grid for the remote (up to 12 characters, 6 profiles). A new profile
+  starts with the personal settings of the profile it was created from, an empty history, and the library's
+  starting weights: adjust them in the player and progression follows the logs from then on.
+- **Removing.** ▶ on a row, then confirm. Everything that profile logged is deleted for good; the server copies the
+  database aside first (see [Backups](#backups)). The profile in use and the last remaining one can't be removed.
+- **What is shared.** The gym itself: equipment owned, bar and plates, dumbbell step, MX 4800 stacks, and your
+  own exercise photos. Change it once and it applies to everybody. Everything else in Settings (main lifts,
+  timers, progression jumps, stretch holds, default length, sound) is per profile.
+
+Each device remembers its own profile, so a phone can stay on one person while the TV asks.
+Profiles keep data apart; they are not a login (see the note on authentication above).
+
 ## Customising
 
-- **Settings screen** (also works by touch from a phone at the same URL): equipment toggles (dumbbells, pull-up bar
-  and dip bars are already in the library, just switch them on), main lifts per day, plate inventory, bar weights,
-  MX 4800 plate size / max per station, progression jumps, sounds, session length.
+- **Settings screen** (also works by touch from a phone at the same URL), in two groups. *Yours*: session length,
+  timers, stretch holds, sounds, main lifts per day, progression jumps. *The gym, shared by every profile*:
+  equipment toggles (dumbbells, pull-up bar and dip bars are already in the library, just switch them on), plate
+  inventory, bar weights, dumbbell step, MX 4800 plate size / max per station.
 - **Your own photos**: drop `0.jpg` (start pose) and `1.jpg` (end pose) into `/data/media-overrides/<exercise-id>/`
   (ids are in [`src/data/library.ts`](src/data/library.ts)). They replace the stock photos, which is the best
   way to get the actual MX 4800 stations on screen.
@@ -101,6 +126,12 @@ pauses.
 | TV UI | `src/client/` | React + Tailwind v4, 10-foot UI scaled from the viewport, Norigin spatial navigation for menus |
 | Media | `public/media/` | start/end frames from free-exercise-db, normalised to 900×600 WebP by `npm run fetch-media` |
 
+- **Profiles** are enforced in the repositories, not in the services. Every request to a profile's data carries
+  an `x-profile-id` header; a middleware resolves it and hands the handlers repositories that can only see that
+  profile's rows (another profile's session id is simply a 404). Without the header a request is accepted only
+  while a single profile exists, and refused (`profile_required`) once there are two: it is never guessed.
+  `/api/profiles`, `/api/media` and `/api/health` are not scoped. Settings are stored in two halves, a shared
+  `gym_settings` row and a `profile_settings` row per profile, but always travel as one `Settings` object.
 - The **player** is a pure reducer: every event carries `now`, timers are deadlines (never tick counting), and each
   revision is mirrored to localStorage and saved to the server (stale revisions get a 409).
 - The **generator** keeps 1–2 fixed anchor lifts per day and fills accessory slots with a seeded, weighted pick:
@@ -122,6 +153,22 @@ pauses.
   bar. Then ~50 / 70 / 85% of the working weight, keeping only steps heavier than the set before.
   Bodyweight moves level up through variants (incline → floor → handles → decline push-ups).
 
+## Backups
+
+The server copies the whole database to `backups/` next to it (`/data/backups` in Docker,
+`/var/www/workout/data/backups` on the homelab) at the two moments something can't be undone:
+
+- before applying new migrations to an existing database (`workout-before-migration-<time>.db`), and
+- before deleting a profile (`workout-before-deleting-<name>-<time>.db`).
+
+To go back, stop the service and put the copy in place of `workout.db` (remove any `workout.db-wal` /
+`workout.db-shm` next to it). Copies are never pruned; delete old ones by hand.
+
+Migrations run with SQLite's foreign keys switched off and are checked afterwards (`PRAGMA foreign_key_check`),
+because drizzle applies them inside one transaction, where a table rebuild with enforcement on would
+cascade-delete the logged sets. The profiles migration (`drizzle/0002_profiles.sql`) only adds: the old
+`settings` and `exercise_prefs` tables are left in place, unused, as a copy of what the single-user app stored.
+
 ## Development
 
 ```bash
@@ -129,7 +176,7 @@ npm test               # unit + integration (Vitest)
 npm run coverage       # with coverage report
 npm run e2e            # Playwright: whole sessions driven by remote keys, at 1920×1080 and 960×540@2x
 npm run typecheck
-npm run db:generate    # after changing src/server/db/schema.ts
+npm run db:generate    # after changing src/server/db/schema.ts (review the SQL: see drizzle/0002_profiles.sql)
 npm run fetch-media    # download/normalise frames for new library entries
 ```
 
