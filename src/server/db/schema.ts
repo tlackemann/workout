@@ -102,6 +102,24 @@ export const setLogs = sqliteTable(
   ],
 );
 
+/**
+ * How the lifter rated one exercise of a finished session (good / hold / step back). Keyed like an
+ * exposure in the history: session × plan position. Owned through its session, as `set_logs` is.
+ */
+export const exerciseRatings = sqliteTable(
+  'exercise_ratings',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    exerciseId: text('exercise_id').notNull(),
+    rating: text('rating', { enum: ['good', 'hold', 'back'] }).notNull(),
+    ratedAt: integer('rated_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.sessionId, t.position] })],
+);
+
 /** Stretch-day sessions. Separate from lifting `sessions`: no set logs, no progression. */
 export const stretchSessions = sqliteTable(
   'stretch_sessions',

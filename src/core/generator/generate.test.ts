@@ -4,6 +4,7 @@ import { generate, type GenerateInput } from './generate.ts';
 import { alternatives } from './alternatives.ts';
 import { BUDGET_SEC } from './estimate.ts';
 import { indexLibrary } from '../library/index.ts';
+import { FINE_SETTINGS } from '../progression/fixtures.ts';
 import { DEFAULT_SETTINGS } from '../settings.ts';
 import { EQUIPMENT_TAGS, isEligible } from '../equipment.ts';
 import { DAYS } from '../days.ts';
@@ -67,11 +68,16 @@ describe('generate', () => {
         },
       ],
     };
-    const bench = generate(input({ history })).items.find((i) => i.exerciseId === 'bench-press')!;
+    const sets = (item: { readonly sets: readonly { kind: string; targetLoad: number; targetReps: number }[] }, kind: string) =>
+      item.sets.filter((s) => s.kind === kind).map((s) => `${s.targetLoad}x${s.targetReps}`);
+    const bench = generate(input({ history, settings: FINE_SETTINGS })).items.find((i) => i.exerciseId === 'bench-press')!;
     expect(bench).toMatchObject({ reason: 'consolidate', lastLoad: 115 });
-    const sets = (kind: string) => bench.sets.filter((s) => s.kind === kind).map((s) => `${s.targetLoad}x${s.targetReps}`);
-    expect(sets('working')).toEqual(['115x7', '115x7', '115x7', '115x7']);
-    expect(sets('warmup')).toEqual(['65x10', '80x3', '95x1']);
+    expect(sets(bench, 'working')).toEqual(['115x7', '115x7', '115x7', '115x7']);
+    expect(sets(bench, 'warmup')).toEqual(['65x10', '80x3', '95x1']);
+    // With only 10 lb plates there is no 80: the ramp keeps the steps that can be loaded.
+    const home = generate(input({ history })).items.find((i) => i.exerciseId === 'bench-press')!;
+    expect(sets(home, 'working')).toEqual(['115x7', '115x7', '115x7', '115x7']);
+    expect(sets(home, 'warmup')).toEqual(['65x10', '95x1']);
   });
 
   it('adds warm-up sets to barbell anchors only', () => {
@@ -177,7 +183,8 @@ describe('variety', () => {
     for (const seed of seeds) {
       const push = generate(input({ seed, length: 'long' }));
       expect(push.items.slice(0, 2).map((i) => i.role)).toEqual(['anchor', 'anchor']);
-      if (push.items.some((i) => i.slotId === 'push.finisher')) expect(push.items.at(-1)?.slotId).toBe('push.finisher');
+      // Pinned slots keep the template's order: push-ups to failure, then abs.
+      expect(push.items.slice(-2).map((i) => i.slotId)).toEqual(['push.finisher', 'push.core']);
       const legs = generate(input({ seed, day: 'legs', length: 'long' }));
       expect(ids(legs).slice(0, 2)).toEqual(['back-squat', 'romanian-deadlift']);
       if (legs.items.some((i) => i.slotId === 'legs.core')) expect(legs.items.at(-1)?.slotId).toBe('legs.core');
@@ -215,16 +222,17 @@ describe('variety', () => {
   });
 
   it('reaches beyond the slot’s list when every candidate was trained last session', () => {
-    // Hamstrings lists only the seated curl; once that was just done, a widened hinge rotates in.
+    // Hamstrings & glutes lists the seated curl and the kickback; once both were just done, a widened hinge rotates in.
+    const listed = ['seated-leg-curl', 'cable-kickback'];
     let rotated = 0;
     for (const seed of seeds) {
-      const plan = generate(input({ seed, day: 'legs', recent: [['seated-leg-curl']] }));
+      const plan = generate(input({ seed, day: 'legs', recent: [listed] }));
       const hams = plan.items.find((i) => i.slotId === 'legs.hams');
-      if (hams && hams.exerciseId !== 'seated-leg-curl') rotated++;
+      if (hams && !listed.includes(hams.exerciseId)) rotated++;
     }
     expect(rotated).toBeGreaterThan(25);
     const fresh = generate(input({ day: 'legs' })).items.find((i) => i.slotId === 'legs.hams');
-    expect(fresh?.exerciseId).toBe('seated-leg-curl');
+    expect(listed).toContain(fresh?.exerciseId);
   });
 
   it('lets a same-family variation in rather than repeat last session’s pick', () => {
@@ -244,6 +252,87 @@ describe('variety', () => {
       const families = plan.items.map((i) => library.get(i.exerciseId)!.family);
       expect(families.filter((f) => f === 'deadlift'), String(seed)).toHaveLength(1);
     }
+  });
+});
+
+describe('cable attachments in the rotation', () => {
+  const seeds = Array.from({ length: 30 }, (_, i) => i + 1);
+  const CRUNCHES = ['cable-crunch', 'seated-cable-crunch', 'standing-cable-crunch', 'cable-twist-crunch', 'cable-reverse-crunch', 'ab-crunch-machine'];
+  const without = (...tags: string[]) => ({ ...DEFAULT_SETTINGS, equipment: DEFAULT_SETTINGS.equipment.filter((t) => !tags.includes(t)) });
+
+  it('closes Standard Push and Pull days with a weighted crunch, inside the time budget', () => {
+    for (const day of ['push', 'pull'] as const) {
+      for (const seed of seeds) {
+        const plan = generate(input({ day, seed }));
+        const last = plan.items.at(-1)!;
+        expect(last.slotId, `${day} ${seed}`).toBe(`${day}.core`);
+        expect(CRUNCHES).toContain(last.exerciseId);
+        expect(last.sets.map((s) => s.targetReps)).toEqual([10, 10, 10]);
+        expect(plan.trimmedSlots).toEqual([]);
+        expect(plan.estimatedSec).toBeLessThanOrEqual(BUDGET_SEC.standard);
+      }
+    }
+  });
+
+  it('keeps abs in Long days and out of Quick ones', () => {
+    for (const day of ['push', 'pull', 'legs'] as const) {
+      expect(generate(input({ day, length: 'long' })).items.at(-1)?.slotId).toBe(`${day}.core`);
+      expect(generate(input({ day, length: 'quick' })).items.some((i) => i.slotId.endsWith('.core'))).toBe(false);
+    }
+    // Legs is the longest day: its core slot stays a Long-only extra.
+    expect(generate(input({ day: 'legs' })).items.some((i) => i.slotId === 'legs.core')).toBe(false);
+  });
+
+  it('rotates through the crunch variations', () => {
+    const picks = new Set(seeds.map((seed) => generate(input({ seed })).items.at(-1)!.exerciseId));
+    expect(picks.size).toBeGreaterThan(3);
+  });
+
+  it('takes turns between the leg curl and the cable kickback on Legs, Quick included', () => {
+    const picks: string[] = [];
+    let repeats = 0;
+    for (let run = 0; run < 20; run++) {
+      let recent: string[][] = [];
+      let previous: string | null = null;
+      for (let session = 0; session < 8; session++) {
+        const plan = generate(input({ day: 'legs', length: 'quick', seed: run * 1000 + session, recent }));
+        expect(plan.items).toHaveLength(4);
+        const pick = plan.items.find((i) => i.slotId === 'legs.hams')!.exerciseId;
+        if (pick === previous) repeats++;
+        picks.push(pick);
+        previous = pick;
+        recent = [ids(plan), ...recent].slice(0, 3);
+      }
+    }
+    expect(repeats).toBe(0);
+    const share = (id: string) => picks.filter((p) => p === id).length / picks.length;
+    expect(share('seated-leg-curl')).toBeGreaterThan(0.4);
+    expect(share('cable-kickback')).toBeGreaterThan(0.4);
+  });
+
+  it('brings kickbacks and hip adduction into the Standard glute slot', () => {
+    const picks = new Set(
+      seeds.concat(seeds.map((s) => s + 100)).map((seed) => generate(input({ day: 'legs', seed })).items.find((i) => i.slotId === 'legs.glutes')?.exerciseId),
+    );
+    expect(picks).toContain('cable-hip-adduction');
+    // The kickback is one exercise: never in both the hamstring and the glute slot of a day.
+    for (const seed of seeds) {
+      const plan = ids(generate(input({ day: 'legs', length: 'long', seed })));
+      expect(plan.filter((id) => id === 'cable-kickback').length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('plans nothing that needs a strap that is switched off', () => {
+    const noAnkle = without('cable.ankle_strap');
+    for (const seed of seeds) {
+      for (const day of ['push', 'pull', 'legs'] as const) {
+        const plan = ids(generate(input({ day, length: 'long', seed, settings: noAnkle })));
+        for (const id of ['cable-kickback', 'cable-hip-adduction', 'cable-reverse-crunch']) expect(plan).not.toContain(id);
+      }
+    }
+    // No ab strap and no rope: the machine crunch still closes the day.
+    const machineOnly = without('cable.ab_strap', 'cable.ankle_strap');
+    expect(generate(input({ settings: machineOnly })).items.at(-1)).toMatchObject({ slotId: 'push.core', exerciseId: 'ab-crunch-machine' });
   });
 });
 

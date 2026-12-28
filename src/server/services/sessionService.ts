@@ -3,6 +3,7 @@ import { nextDay } from '../../core/days.ts';
 import { alternatives } from '../../core/generator/alternatives.ts';
 import { generate, RECENT_SESSIONS, type GenerateInput } from '../../core/generator/generate.ts';
 import type { PlanItem } from '../../core/plan.ts';
+import type { Rating } from '../../core/progression/types.ts';
 import { createSession } from '../../core/session/reducer.ts';
 import { SESSION_SCHEMA_VERSION, type SessionState } from '../../core/session/types.ts';
 import { summarize, type SessionSummary } from '../../core/summary.ts';
@@ -143,7 +144,21 @@ export function summaryFor(deps: Deps, id: string): SessionSummary {
     library: deps.library,
     settings: deps.repos.settings.get(),
     now: deps.now(),
+    ratings: deps.repos.ratings.forSession(id),
   });
+}
+
+/**
+ * Rate one exercise of a finished workout: good, hold, or step back. It steers that exercise's
+ * next target (see `computeTarget`), so the fresh summary comes back with its "next" recomputed.
+ */
+export function rate(deps: Deps, id: string, position: number, rating: Rating): SessionSummary {
+  const row = requireSession(deps, id);
+  if (!FINISHED.includes(row.status)) throw new HttpError(409, 'Only finished workouts can be rated');
+  const logged = deps.repos.setLogs.forSession(id).find((l) => l.position === position && l.kind === 'working');
+  if (!logged) throw new HttpError(404, 'No sets were logged for that exercise');
+  deps.repos.ratings.set(id, { position, exerciseId: logged.exerciseId, rating, ratedAt: deps.now() });
+  return summaryFor(deps, id);
 }
 
 export interface HomeDto {

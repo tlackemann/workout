@@ -24,6 +24,45 @@ describe('library data', () => {
   });
 });
 
+describe('cable strap exercises', () => {
+  const available = (...tags: string[]) => new Set<string>([...DEFAULT_EQUIPMENT.filter((t) => !t.startsWith('cable.')), ...tags]);
+  const eligible = (id: string, equipment: Set<string>) => isEligible(lib.get(id)!.requires, equipment);
+  const ANKLE = ['cable-kickback', 'cable-hip-adduction', 'cable-reverse-crunch'];
+  const CRUNCH = ['cable-crunch', 'seated-cable-crunch', 'standing-cable-crunch', 'cable-twist-crunch'];
+
+  it('owns both straps by default', () => {
+    expect(DEFAULT_EQUIPMENT).toEqual(expect.arrayContaining(['cable.ankle_strap', 'cable.ab_strap']));
+    for (const id of [...ANKLE, ...CRUNCH]) expect(eligible(id, owned), id).toBe(true);
+  });
+
+  it('needs the ankle straps for the ankle-strap moves', () => {
+    for (const id of ANKLE) {
+      expect(eligible(id, available('cable.ankle_strap')), id).toBe(true);
+      expect(eligible(id, available('cable.ab_strap', 'cable.rope')), id).toBe(false);
+    }
+  });
+
+  it('takes the ab strap or the rope for a weighted crunch', () => {
+    for (const id of CRUNCH) {
+      expect(eligible(id, available('cable.ab_strap')), id).toBe(true);
+      expect(eligible(id, available('cable.rope')), id).toBe(true);
+      expect(eligible(id, available('cable.ankle_strap')), id).toBe(false);
+    }
+  });
+
+  it('says that one-leg moves count reps per leg', () => {
+    for (const id of ['cable-kickback', 'cable-hip-adduction']) expect(lib.get(id)!.cues, id).toContain('Reps count per leg');
+  });
+
+  it('starts every strap move on a weight its stack can be set to', () => {
+    for (const id of [...ANKLE, ...CRUNCH]) {
+      const ex = lib.get(id)!;
+      expect(ex.load.type, id).toBe('stack');
+      expect(ex.startLoad % 10, id).toBe(0);
+    }
+  });
+});
+
 describe('templates', () => {
   for (const day of DAYS) {
     describe(day, () => {

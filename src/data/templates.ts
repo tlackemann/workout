@@ -4,7 +4,10 @@ import type { Templates } from '../core/generator/types.ts';
  * Push / Pull / Legs templates for strength + size.
  * Anchors 4×5–8 with long rests; accessories 3×8–15 with short rests.
  * Priority: Quick keeps 1–2, Standard 1–3, Long everything (then trimmed to the time budget).
+ * Abs close the Push and Pull days from Standard up; Legs is the longest day and keeps its core slot for Long.
  */
+const WEIGHTED_CRUNCHES = ['cable-crunch', 'seated-cable-crunch', 'standing-cable-crunch', 'cable-twist-crunch', 'ab-crunch-machine', 'cable-reverse-crunch'];
+
 export const TEMPLATES: Templates = {
   push: {
     day: 'push',
@@ -16,6 +19,7 @@ export const TEMPLATES: Templates = {
       { id: 'push.chest-iso', label: 'Chest isolation', role: 'accessory', candidates: ['pec-fly', 'pushup-handles', 'dips-chest'], widen: ['chest_fly'], sets: 3, repMin: 10, repMax: 15, restSec: 75, priority: 3 },
       { id: 'push.side-delt', label: 'Side delts', role: 'accessory', candidates: ['cable-lateral-raise', 'db-lateral-raise', 'upright-cable-row', 'upright-barbell-row', 'low-pulley-delt-raise'], widen: ['lateral_raise'], sets: 3, repMin: 12, repMax: 15, restSec: 60, priority: 3 },
       { id: 'push.finisher', label: 'Finisher', role: 'accessory', candidates: ['pushup-close-wide', 'incline-pushup'], sets: 2, repMin: 8, repMax: 30, restSec: 60, priority: 4, amrap: true, pin: 'last' },
+      { id: 'push.core', label: 'Abs', role: 'accessory', candidates: WEIGHTED_CRUNCHES, widen: ['core'], sets: 3, repMin: 10, repMax: 15, restSec: 60, priority: 3, pin: 'last' },
     ],
   },
   pull: {
@@ -28,6 +32,7 @@ export const TEMPLATES: Templates = {
       { id: 'pull.rear-delt', label: 'Rear delts', role: 'accessory', candidates: ['reverse-machine-fly', 'face-pull', 'low-pulley-rear-raise'], widen: ['rear_delt'], sets: 3, repMin: 12, repMax: 15, restSec: 60, priority: 3 },
       { id: 'pull.vertical-2', label: 'Lats', role: 'accessory', candidates: ['vbar-pulldown', 'underhand-pulldown', 'straight-arm-pulldown', 'close-lat-pulldown', 'chinup', 'pullup'], widen: ['vertical_pull'], sets: 3, repMin: 10, repMax: 12, restSec: 75, priority: 3 },
       { id: 'pull.traps', label: 'Traps', role: 'accessory', candidates: ['barbell-shrug', 'cable-shrug'], widen: ['shrug'], sets: 3, repMin: 10, repMax: 15, restSec: 60, priority: 4 },
+      { id: 'pull.core', label: 'Abs', role: 'accessory', candidates: WEIGHTED_CRUNCHES, widen: ['core'], sets: 3, repMin: 10, repMax: 15, restSec: 60, priority: 3, pin: 'last' },
     ],
   },
   legs: {
@@ -36,11 +41,11 @@ export const TEMPLATES: Templates = {
       { id: 'legs.a1', label: 'Squat', role: 'anchor', candidates: ['back-squat', 'box-squat', 'front-squat'], fallbacks: ['barbell-hack-squat'], sets: 4, repMin: 5, repMax: 8, restSec: 180, priority: 1 },
       { id: 'legs.a2', label: 'Hinge', role: 'anchor', candidates: ['romanian-deadlift', 'deadlift', 'stiff-leg-deadlift'], fallbacks: ['good-morning', 'hip-thrust'], sets: 4, repMin: 5, repMax: 8, restSec: 150, priority: 1 },
       { id: 'legs.quad', label: 'Quads', role: 'accessory', candidates: ['bulgarian-split-squat', 'barbell-hack-squat', 'zercher-squat', 'barbell-lunge', 'barbell-step-up', 'db-lunge'], widen: ['squat', 'lunge'], sets: 3, repMin: 8, repMax: 12, restSec: 120, priority: 2 },
-      { id: 'legs.hams', label: 'Hamstrings', role: 'accessory', candidates: ['seated-leg-curl'], widen: ['ham_curl', 'hinge'], sets: 3, repMin: 10, repMax: 15, restSec: 60, priority: 2 },
+      { id: 'legs.hams', label: 'Hamstrings & glutes', role: 'accessory', candidates: ['seated-leg-curl', 'cable-kickback'], widen: ['ham_curl', 'hinge'], sets: 3, repMin: 10, repMax: 15, restSec: 60, priority: 2 },
       { id: 'legs.quad-iso', label: 'Quad isolation', role: 'accessory', candidates: ['leg-extension'], widen: ['quad_iso'], sets: 3, repMin: 12, repMax: 15, restSec: 60, priority: 3 },
-      { id: 'legs.glutes', label: 'Glutes', role: 'accessory', candidates: ['hip-thrust', 'glute-bridge', 'pull-through', 'good-morning'], widen: ['glute'], sets: 3, repMin: 8, repMax: 12, restSec: 90, priority: 3 },
+      { id: 'legs.glutes', label: 'Glutes & hips', role: 'accessory', candidates: ['hip-thrust', 'glute-bridge', 'cable-kickback', 'cable-hip-adduction', 'pull-through', 'good-morning'], widen: ['glute', 'hip_adduction'], sets: 3, repMin: 8, repMax: 12, restSec: 90, priority: 3 },
       { id: 'legs.calves', label: 'Calves', role: 'accessory', candidates: ['seated-calf-raise', 'standing-calf-raise', 'rocking-calf-raise'], widen: ['calf'], sets: 3, repMin: 12, repMax: 20, restSec: 60, priority: 4 },
-      { id: 'legs.core', label: 'Core', role: 'accessory', candidates: ['ab-crunch-machine', 'cable-crunch', 'barbell-rollout', 'hanging-leg-raise'], widen: ['core'], sets: 3, repMin: 12, repMax: 20, restSec: 60, priority: 4, pin: 'last' },
+      { id: 'legs.core', label: 'Core', role: 'accessory', candidates: [...WEIGHTED_CRUNCHES, 'barbell-rollout', 'hanging-leg-raise'], widen: ['core'], sets: 3, repMin: 12, repMax: 20, restSec: 60, priority: 4, pin: 'last' },
     ],
   },
 };

@@ -135,6 +135,7 @@ describe('repositories are scoped to one profile', () => {
     sam = store.forProfile(samId);
     tom.sessions.create({ id: 'lift', day: 'push', status: 'completed', length: 'quick', seed: 1, planJson: '{}', schemaVersion: 1, createdAt: clock, startedAt: clock, endedAt: clock });
     tom.setLogs.upsertMany('lift', [log()]);
+    tom.ratings.set('lift', { position: 0, exerciseId: 'bench-press', rating: 'hold', ratedAt: clock });
     tom.stretch.create({ id: 'stretch', status: 'completed', length: 'quick', seed: 1, planJson: '{}', createdAt: clock, startedAt: clock, endedAt: clock });
     tom.prefs.set('bench-press', { favorite: true, banned: false, startLoad: 95 }, clock);
   });
@@ -150,6 +151,8 @@ describe('repositories are scoped to one profile', () => {
     ['setLogs.history', (r) => r.setLogs.history(), {}],
     ['setLogs.history (excluding one)', (r) => r.setLogs.history('other'), {}],
     ['setLogs.finishedWorkingSets', (r) => r.setLogs.finishedWorkingSets(), []],
+    ['ratings.forSession', (r) => r.ratings.forSession('lift'), new Map()],
+    ['ratings.all', (r) => r.ratings.all(), []],
     ['stretch.findById', (r) => r.stretch.findById('stretch'), null],
     ['stretch.findByStatus', (r) => r.stretch.findByStatus('completed'), []],
     ['stretch.listFinished', (r) => r.stretch.listFinished(10), []],
@@ -170,10 +173,13 @@ describe('repositories are scoped to one profile', () => {
     expect(sam.stretch.update('stretch', { status: 'abandoned' })).toBeNull();
     sam.stretch.remove('stretch');
     expect(() => sam.setLogs.upsertMany('lift', [log({ reps: 1 })])).toThrow(/does not belong/);
+    expect(() => sam.ratings.set('lift', { position: 0, exerciseId: 'bench-press', rating: 'back', ratedAt: clock })).toThrow(/does not belong/);
 
     expect(tom.sessions.findById('lift')?.status).toBe('completed');
     expect(tom.stretch.findById('stretch')?.status).toBe('completed');
     expect(tom.setLogs.forSession('lift')).toMatchObject([{ reps: 8 }]);
+    expect(tom.ratings.forSession('lift')).toEqual(new Map([[0, 'hold']]));
+    expect(tom.setLogs.history()['bench-press']?.[0]?.rating).toBe('hold');
   });
 
   it('keeps favourites and bans per profile, even for the same exercise', () => {
@@ -419,6 +425,7 @@ describe('two profiles side by side', () => {
     const attempts: readonly [string, string, unknown?][] = [
       ['GET', `/api/sessions/${lift.id}`],
       ['GET', `/api/sessions/${lift.id}/summary`],
+      ['PUT', `/api/sessions/${lift.id}/items/0/rating`, { rating: 'back' }],
       ['DELETE', `/api/sessions/${lift.id}`, {}],
       ['PUT', `/api/sessions/${lift.id}/state`, { state: lift.state }],
       ['POST', `/api/sessions/${planned.data.id}/start`, {}],

@@ -170,7 +170,7 @@ function StationsSection({ s, set }: { readonly s: SettingsValue; readonly set: 
 function ProgressionSection({ s, set }: { readonly s: SettingsValue; readonly set: Update }) {
   const inc = s.increments;
   return (
-    <Section title="Progression" hint="How much weight to add once every set hits the top of its rep range.">
+    <Section title="Progression" hint="The least weight to add once every set tops its rep range. It rounds up to the next weight your plates can load; a big jump takes extra reps first.">
       <StepperRow label="Upper-body barbell jump" value={`${formatWeight(inc.upper)} lb`} onStep={(d) => set({ increments: { ...inc, upper: clamp(inc.upper + d * 2.5, 2.5, 20) } })} />
       <StepperRow label="Lower-body barbell jump" value={`${formatWeight(inc.lower)} lb`} onStep={(d) => set({ increments: { ...inc, lower: clamp(inc.lower + d * 2.5, 2.5, 30) } })} />
     </Section>

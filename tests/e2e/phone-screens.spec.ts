@@ -157,6 +157,47 @@ test('scrolls a long History and deletes a workout @phone', async ({ page, reque
   await expect(page.getByTestId('home')).toBeVisible();
 });
 
+test('rates an exercise on the Summary with a tap, and the next target answers @phone', async ({ page, request }) => {
+  const id = await finishWorkout(request, 'push');
+  await openFromHome(page, 'go-history');
+  await page.getByTestId(`session-${id}`).tap();
+  await expect(page.getByTestId('summary')).toBeVisible();
+  await expectNoSidewaysScroll(page);
+
+  // Three buttons under each exercise; nothing is pressed until you say so.
+  const stepBack = page.locator('button[data-testid^="rate-"][data-testid$="-back"]').first();
+  const exerciseId = (await stepBack.getAttribute('data-testid'))!.replace(/^rate-|-back$/g, '');
+  const button = (rating: 'back' | 'hold' | 'good') => page.getByTestId(`rate-${exerciseId}-${rating}`);
+  const next = page.getByTestId(`next-${exerciseId}`);
+  for (const rating of ['back', 'hold', 'good'] as const) {
+    await expect(button(rating)).toHaveAttribute('aria-pressed', 'false');
+    await expectThumbSized(button(rating), 90);
+  }
+  const before = await next.textContent();
+
+  await button('hold').tap();
+  await expect(button('hold')).toHaveAttribute('aria-pressed', 'true');
+  await expect(next).toContainText('(hold)');
+  await button('back').tap();
+  await expect(button('back')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('hold')).toHaveAttribute('aria-pressed', 'false');
+  await expect(next).toContainText('(step back)');
+
+  // Saved on the server: the exercise's history carries it, and a reload shows it again.
+  const history = await data<{ rating: string | null }[]>(await request.get(`/api/exercises/${exerciseId}/history`, { headers: as(profile) }));
+  expect(history[0]?.rating).toBe('back');
+  await page.reload();
+  await expect(page.getByTestId('profiles').or(page.getByTestId('summary'))).toBeVisible();
+  if (await page.getByTestId('profiles').isVisible()) await page.getByTestId(`profile-${profile}`).tap();
+  await expect(button('back')).toHaveAttribute('aria-pressed', 'true');
+
+  // Good puts the usual progression back; Done is still one tap away.
+  await button('good').tap();
+  await expect(next).toHaveText(before!);
+  await page.getByTestId('summary-done').tap();
+  await expect(page.getByTestId('home')).toBeVisible();
+});
+
 test('changes settings with the on-screen steppers and toggles @phone', async ({ page, request }) => {
   await openFromHome(page, 'go-settings');
   await expect(page.getByTestId('settings')).toBeVisible();

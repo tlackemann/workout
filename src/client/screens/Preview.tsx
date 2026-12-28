@@ -25,7 +25,10 @@ const BADGES: Partial<Record<PlanItem['reason'], string>> = {
   consolidate: 'Top set',
   deload: 'Deload',
   stale: 'Welcome back',
-  maxed: 'Stack maxed',
+  // Top of the stack, or the next weight is too big a jump to plan for.
+  maxed: 'Topped out',
+  hold: 'Holding',
+  back: 'Step back',
 };
 
 export function repsText(item: PlanItem): string {

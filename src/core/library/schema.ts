@@ -20,6 +20,7 @@ export const PATTERNS = [
   'quad_iso',
   'ham_curl',
   'glute',
+  'hip_adduction',
   'calf',
   'core',
 ] as const;

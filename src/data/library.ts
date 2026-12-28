@@ -528,6 +528,21 @@ export const LIBRARY: ExerciseDef[] = [
     cues: ['Face away from the pulley', 'Hinge, rope between legs', 'Snap hips forward'],
     tempo: STD, load: { type: 'stack', station: 'mx.low_row' }, startLoad: 40,
   },
+  // Ankle straps on the low pulley: one leg at a time.
+  {
+    id: 'cable-kickback', name: 'Cable Glute Kickback', freeDbId: 'One-Legged_Cable_Kickback',
+    requires: [['mx.low_row'], ['cable.ankle_strap']], family: 'kickback', pattern: 'glute',
+    muscles: { primary: ['glutes'], secondary: ['hamstrings'] },
+    cues: ['Ankle strap on, face the stack', 'Kick straight back, squeeze', 'Reps count per leg'],
+    tempo: SLOW, load: { type: 'stack', station: 'mx.low_row' }, startLoad: 20,
+  },
+  {
+    id: 'cable-hip-adduction', name: 'Cable Hip Adduction', freeDbId: 'Cable_Hip_Adduction',
+    requires: [['mx.low_row'], ['cable.ankle_strap']], family: 'adduction', pattern: 'hip_adduction',
+    muscles: { primary: ['adductors'], secondary: [] },
+    cues: ['Strapped leg nearest the pulley', 'Sweep it across the other leg', 'Reps count per leg'],
+    tempo: SLOW, load: { type: 'stack', station: 'mx.low_row' }, startLoad: 20,
+  },
   // ── Calves ────────────────────────────────────────────────────────────────
   {
     id: 'seated-calf-raise', name: 'Seated Calf Raise', freeDbId: 'Barbell_Seated_Calf_Raise',
@@ -558,12 +573,41 @@ export const LIBRARY: ExerciseDef[] = [
     cues: ['Curl ribs toward hips', 'Exhale on the crunch', 'Don’t pull with arms'],
     tempo: STD, load: { type: 'stack', station: 'mx.ab_crunch' }, startLoad: 50,
   },
+  // Weighted crunches off the high pulley: the ab strap, or the rope if that is what's to hand.
   {
     id: 'cable-crunch', name: 'Cable Crunch', freeDbId: 'Cable_Crunch',
-    requires: [['mx.lat_pulldown'], ['cable.rope']], family: 'cable-crunch', pattern: 'core',
+    requires: [['mx.lat_pulldown'], ['cable.ab_strap', 'cable.rope']], family: 'cable-crunch', pattern: 'core',
     muscles: { primary: ['abs'], secondary: [] },
-    cues: ['Kneel, rope by your head', 'Crunch elbows to thighs', 'Hips stay still'],
+    cues: ['Kneel, strap by your head', 'Crunch elbows to thighs', 'Hips stay still'],
     tempo: STD, load: { type: 'stack', station: 'mx.lat_pulldown' }, startLoad: 50,
+  },
+  {
+    id: 'cable-twist-crunch', name: 'Cable Crunch (Twist)', freeDbId: 'Kneeling_Cable_Crunch_With_Alternating_Oblique_Twists',
+    requires: [['mx.lat_pulldown'], ['cable.ab_strap', 'cable.rope']], family: 'cable-crunch', pattern: 'core',
+    muscles: { primary: ['abs', 'obliques'], secondary: [] },
+    cues: ['Kneel, strap by your head', 'Elbow to the opposite knee', 'Alternate sides each rep'],
+    tempo: STD, load: { type: 'stack', station: 'mx.lat_pulldown' }, startLoad: 40,
+  },
+  {
+    id: 'seated-cable-crunch', name: 'Seated Cable Crunch', freeDbId: 'Cable_Seated_Crunch',
+    requires: [['mx.lat_pulldown'], ['cable.ab_strap', 'cable.rope']], family: 'seated-crunch', pattern: 'core',
+    muscles: { primary: ['abs'], secondary: [] },
+    cues: ['Sit with your back to the pulley', 'Strap over both shoulders', 'Curl elbows toward hips'],
+    tempo: STD, load: { type: 'stack', station: 'mx.lat_pulldown' }, startLoad: 40,
+  },
+  {
+    id: 'standing-cable-crunch', name: 'Standing Cable Crunch', freeDbId: 'Standing_Rope_Crunch',
+    requires: [['mx.lat_pulldown'], ['cable.ab_strap', 'cable.rope']], family: 'standing-crunch', pattern: 'core',
+    muscles: { primary: ['abs'], secondary: [] },
+    cues: ['Back to the pulley, strap at chest', 'Curl your ribs toward your hips', 'Pause at the bottom'],
+    tempo: STD, load: { type: 'stack', station: 'mx.lat_pulldown' }, startLoad: 40,
+  },
+  {
+    id: 'cable-reverse-crunch', name: 'Cable Reverse Crunch', freeDbId: 'Cable_Reverse_Crunch',
+    requires: [['mx.low_row'], ['cable.ankle_strap']], family: 'reverse-crunch', pattern: 'core',
+    muscles: { primary: ['abs'], secondary: [] },
+    cues: ['Lie feet toward the low pulley', 'Knees bent 90°, pull them in', 'Lower slowly, hips down'],
+    tempo: SLOW, load: { type: 'stack', station: 'mx.low_row' }, startLoad: 10,
   },
   {
     id: 'barbell-rollout', name: 'Barbell Rollout', freeDbId: 'Barbell_Ab_Rollout_-_On_Knees',

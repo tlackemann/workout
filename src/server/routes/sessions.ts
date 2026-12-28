@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { DAYS, SESSION_LENGTHS } from '../../core/days.ts';
+import { RATINGS } from '../../core/progression/types.ts';
 import { sessionStateSchema } from '../../core/session/schema.ts';
 import type { SessionState } from '../../core/session/types.ts';
 import { fail, ok } from '../http.ts';
@@ -16,6 +17,7 @@ const createBody = z.object({ day: z.enum(DAYS), length: z.enum(SESSION_LENGTHS)
 const rerollBody = z.object({ length: z.enum(SESSION_LENGTHS).optional() });
 const swapBody = z.object({ exerciseId: z.string().min(1).max(64) });
 const stateBody = z.object({ state: sessionStateSchema });
+const ratingBody = z.object({ rating: z.enum(RATINGS) });
 const positionParam = z.object({ id: z.string().min(1).max(64), position: z.coerce.number().int().min(0) });
 const idParam = z.object({ id: z.string().min(1).max(64) });
 const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(MAX_LIST).optional() });
@@ -55,5 +57,9 @@ export function sessionRoutes() {
       if (result.kind === 'inactive') return fail(c, 409, 'Session is not active', result.session);
       return ok(c, result.session);
     })
-    .get('/:id/summary', validate('param', idParam), (c) => ok(c, svc.summaryFor(c.var.deps, c.req.valid('param').id)));
+    .get('/:id/summary', validate('param', idParam), (c) => ok(c, svc.summaryFor(c.var.deps, c.req.valid('param').id)))
+    .put('/:id/items/:position/rating', validate('param', positionParam), validate('json', ratingBody), (c) => {
+      const { id, position } = c.req.valid('param');
+      return ok(c, svc.rate(c.var.deps, id, position, c.req.valid('json').rating));
+    });
 }

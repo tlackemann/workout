@@ -18,6 +18,8 @@ export const EQUIPMENT_CATALOGUE = [
   { group: 'Cable attachments', tag: 'cable.straight_bar', label: 'Straight / lat bar' },
   { group: 'Cable attachments', tag: 'cable.rope', label: 'Rope' },
   { group: 'Cable attachments', tag: 'cable.vbar', label: 'V-bar' },
+  { group: 'Cable attachments', tag: 'cable.ankle_strap', label: 'Ankle straps' },
+  { group: 'Cable attachments', tag: 'cable.ab_strap', label: 'Ab crunch strap' },
   { group: 'Recovery', tag: 'foam_roller', label: 'Foam roller' },
   { group: 'Recovery', tag: 'stretch_strap', label: 'Strap / towel / band' },
   { group: 'Recovery', tag: 'stretch_stick', label: 'Broomstick / dowel' },

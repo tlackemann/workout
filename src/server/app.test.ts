@@ -1,6 +1,7 @@
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type App } from './app.ts';
 import { openDb, type DbHandle } from './db/client.ts';
@@ -276,6 +277,101 @@ describe('session lifecycle', () => {
     await startedSession('legs');
     const row = await call<SessionDto>('GET', `/api/sessions/${first.id}`);
     expect(row.data.status).toBe('abandoned');
+  });
+});
+
+describe('rating an exercise', () => {
+  interface RatedSummary {
+    readonly exercises: readonly {
+      readonly exerciseId: string;
+      readonly position: number;
+      readonly rating: string | null;
+      readonly next: { readonly load: number; readonly reps: number[]; readonly reason: string } | null;
+    }[];
+  }
+  const benchOf = (summary: RatedSummary) => summary.exercises.find((e) => e.exerciseId === 'bench-press')!;
+  const rate = (id: string, position: number, rating: string) => call<RatedSummary>('PUT', `/api/sessions/${id}/items/${position}/rating`, { rating });
+  const ratingRows = () => (handle.db.get(sql.raw('SELECT count(*) AS n FROM exercise_ratings')) as { n: number }).n;
+
+  /** A quick Push day with every target hit: bench press, first time, is 95 × 5 for four sets. */
+  async function finishedPush(): Promise<SessionDto> {
+    const session = await startedSession('push');
+    const done = completeAll(reduce(session.state!, okEvent(clock)));
+    return (await call<SessionDto>('PUT', `/api/sessions/${session.id}/state`, { state: done })).data;
+  }
+  async function nextBench(): Promise<PlanItem> {
+    const next = await call<SessionDto>('POST', '/api/sessions', { day: 'push', length: 'quick' });
+    return next.data.plan.items.find((i) => i.exerciseId === 'bench-press')!;
+  }
+  const working = (item: PlanItem) => item.sets.filter((s) => s.kind === 'working').map((s) => `${s.targetLoad}x${s.targetReps}`);
+
+  it('holds the next workout where this one was', async () => {
+    const session = await finishedPush();
+    const before = benchOf((await call<RatedSummary>('GET', `/api/sessions/${session.id}/summary`)).data);
+    expect(before).toMatchObject({ position: 0, rating: null, next: { load: 95, reps: [6, 6, 6, 6], reason: 'add_reps' } });
+
+    const held = await rate(session.id, before.position, 'hold');
+    expect(held.status).toBe(200);
+    expect(benchOf(held.data)).toMatchObject({ rating: 'hold', next: { load: 95, reps: [5, 5, 5, 5], reason: 'hold' } });
+    // It is stored, not just echoed: the summary and the exercise's history both carry it.
+    expect(benchOf((await call<RatedSummary>('GET', `/api/sessions/${session.id}/summary`)).data).rating).toBe('hold');
+    const history = await call<{ rating: string | null }[]>('GET', '/api/exercises/bench-press/history');
+    expect(history.data[0]?.rating).toBe('hold');
+
+    clock += 3 * 86_400_000;
+    const bench = await nextBench();
+    expect(bench.reason).toBe('hold');
+    expect(working(bench)).toEqual(['95x5', '95x5', '95x5', '95x5']);
+  });
+
+  it('steps back to the next lighter weight from the bottom of the rep range, and can be changed', async () => {
+    const session = await finishedPush();
+    // 95 × 5 is about 85 × 9; a step back is one rep easier than that.
+    expect(benchOf((await rate(session.id, 0, 'back')).data)).toMatchObject({ rating: 'back', next: { load: 85, reps: [8, 8, 8, 8], reason: 'back' } });
+    clock += 3 * 86_400_000;
+    const eased = await nextBench();
+    expect(eased).toMatchObject({ reason: 'back', lastLoad: 95 });
+    expect(working(eased)).toEqual(['85x8', '85x8', '85x8', '85x8']);
+
+    // Changing your mind the next day replaces the rating; there is still one row for the exercise.
+    expect(benchOf((await rate(session.id, 0, 'good')).data)).toMatchObject({ rating: 'good', next: { load: 95, reps: [6, 6, 6, 6], reason: 'add_reps' } });
+    expect(ratingRows()).toBe(1);
+    expect((await nextBench()).reason).toBe('add_reps');
+  });
+
+  it('rates each exercise on its own', async () => {
+    const session = await finishedPush();
+    const all = (await call<RatedSummary>('GET', `/api/sessions/${session.id}/summary`)).data.exercises;
+    const [first, second] = [all[0]!, all[1]!];
+    const after = (await rate(session.id, second.position, 'hold')).data.exercises;
+    expect(after.find((e) => e.exerciseId === second.exerciseId)).toMatchObject({ rating: 'hold', next: { reason: 'hold' } });
+    expect(after.find((e) => e.exerciseId === first.exerciseId)).toEqual(first);
+  });
+
+  it('only rates a finished workout', async () => {
+    const planned = await call<SessionDto>('POST', '/api/sessions', { day: 'legs', length: 'quick' });
+    expect((await rate(planned.data.id, 0, 'hold')).status).toBe(409);
+    const active = await startedSession('push');
+    expect(await rate(active.id, 0, 'hold')).toMatchObject({ status: 409, error: 'Only finished workouts can be rated' });
+    expect(ratingRows()).toBe(0);
+  });
+
+  it('refuses an exercise with no logged sets, an unknown workout and a made-up rating', async () => {
+    const session = await finishedPush();
+    expect(await rate(session.id, 42, 'hold')).toMatchObject({ status: 404, error: 'No sets were logged for that exercise' });
+    expect((await rate('nope', 0, 'hold')).status).toBe(404);
+    expect((await rate(session.id, 0, 'terrible')).status).toBe(400);
+    expect((await call('PUT', `/api/sessions/${session.id}/items/0/rating`, {})).status).toBe(400);
+    expect(ratingRows()).toBe(0);
+  });
+
+  it('goes with the workout when it is deleted', async () => {
+    const session = await finishedPush();
+    await rate(session.id, 0, 'hold');
+    await rate(session.id, 1, 'back');
+    expect(ratingRows()).toBe(2);
+    await call('DELETE', `/api/sessions/${session.id}`, {});
+    expect(ratingRows()).toBe(0);
   });
 });
 

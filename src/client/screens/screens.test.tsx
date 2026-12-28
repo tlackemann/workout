@@ -1,5 +1,8 @@
+import { setFocus } from '@noriginmedia/norigin-spatial-navigation';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Rating, Target } from '../../core/progression/types.ts';
+import type { SessionSummary } from '../../core/summary.ts';
 import { DEFAULT_SETTINGS } from '../../core/settings.ts';
 import { activeDto, NO_STRETCH, NOW, profileSummary, sessionDto, statsDto } from '../test/fixtures.ts';
 import { KEYS, renderAt } from '../test/render.tsx';
@@ -14,6 +17,7 @@ const api = vi.hoisted(() => ({
   swapPlanned: vi.fn(),
   start: vi.fn(),
   summary: vi.fn(),
+  rate: vi.fn(),
   saveSettings: vi.fn(),
   savePref: vi.fn(),
   stats: vi.fn(),
@@ -172,30 +176,147 @@ describe('Preview', () => {
 });
 
 describe('Summary', () => {
-  it('shows totals, PRs and next targets', async () => {
+  const benchSet = (kind: 'warmup' | 'working', setIndex: number) =>
+    ({ position: 0, setIndex, exerciseId: 'bench-press', kind, reps: 8, load: 135, targetReps: 8, targetLoad: 135, repMin: 5, repMax: 8, plannedSets: 4, loggedAt: NOW }) as const;
+  const target = (overrides: Partial<Target> = {}): Target => ({
+    load: 135,
+    reps: [9, 9, 9, 9],
+    reason: 'add_reps',
+    promote: false,
+    lastLoad: 135,
+    goal: { load: 155, reps: 11 },
+    ...overrides,
+  });
+  /** A finished workout of one exercise: bench press, 135 × 8. */
+  const summaryOf = (rating: Rating | null, next: Target, sets = [benchSet('working', 1)]): SessionSummary => ({
+    durationSec: 3000,
+    volume: 9600,
+    workingSets: 12,
+    skippedSets: 0,
+    exercises: [{ exerciseId: 'bench-press', position: 0, bestE1rm: 170, isPr: true, rating, next, sets }],
+  });
+  const HELD = target({ reps: [8, 8, 8, 8], reason: 'hold' });
+  const EASED = target({ reps: [7, 7, 7, 7], reason: 'back' });
+  const pill = () => screen.getByTestId('rating-bench-press');
+  const nextLine = () => screen.getByTestId('next-bench-press').textContent;
+
+  async function openSummary(summary: SessionSummary) {
     api.session.mockResolvedValue(sessionDto({ status: 'completed', endedAt: NOW, startedAt: NOW - 3_000_000 }));
-    api.summary.mockResolvedValue({
-      durationSec: 3000,
-      volume: 9600,
-      workingSets: 12,
-      skippedSets: 0,
-      exercises: [
-        {
-          exerciseId: 'bench-press',
-          bestE1rm: 170,
-          isPr: true,
-          next: { load: 140, reps: [5, 5, 5, 5], reason: 'progress', promote: false, lastLoad: 135 },
-          sets: [{ position: 0, setIndex: 1, exerciseId: 'bench-press', kind: 'working', reps: 8, load: 135, targetReps: 8, targetLoad: 135, repMin: 5, repMax: 8, plannedSets: 4, loggedAt: NOW }],
-        },
-      ],
-    });
+    api.summary.mockResolvedValue(summary);
     renderAt('/summary/s1', <Summary id="s1" />);
     await screen.findByTestId('summary');
+  }
+  /** One remote key press. The navigation library handles keys from a queue, so wait for it to drain. */
+  const press = (key: () => void) => act(async () => key());
+  /** Move D-pad focus onto the bench press row (jsdom has no layout for ▲ to find it by). */
+  async function focusRow() {
+    // setFocus answers with a promise, so the act around it has to be awaited.
+    await act(async () => {
+      await setFocus('rate-0');
+    });
+    await waitFor(() => expect(screen.getByTestId('rate-bench-press').getAttribute('data-focused')).toBe('true'));
+  }
+
+  it('shows totals, PRs and next targets', async () => {
+    await openSummary(summaryOf(null, target({ load: 140, reps: [5, 5, 5, 5], reason: 'progress', goal: null })));
     expect(screen.getByText('PR')).toBeTruthy();
     expect(screen.getByTestId('summary-list').textContent).toContain('Next: 4 × 5 @ 140 ↑');
     expect(screen.getByText('9,600 lb')).toBeTruthy();
     fireEvent.click(screen.getByTestId('summary-done'));
     expect(window.location.pathname).toBe('/');
+  });
+
+  it('says what the reps are building toward', async () => {
+    await openSummary(summaryOf(null, target()));
+    expect(nextLine()).toBe('Next: 4 × 9 @ 135155 after 4 × 11');
+  });
+
+  it('starts on Done with every exercise unrated, so OK still goes Home', async () => {
+    await openSummary(summaryOf(null, target()));
+    await waitFor(() => expect(screen.getByTestId('summary-done').getAttribute('data-focused')).toBe('true'));
+    expect(pill().getAttribute('data-rating')).toBe('none');
+    expect(pill().textContent).toBe('Good');
+    await act(async () => KEYS.ok());
+    expect(window.location.pathname).toBe('/');
+    expect(api.rate).not.toHaveBeenCalled();
+  });
+
+  it('rates the focused exercise with ◀ ▶ and shows what that does to the next workout', async () => {
+    await openSummary(summaryOf(null, target()));
+    await focusRow();
+    expect(screen.getByTestId('key-legend').textContent).toContain('Step back · Hold · Good');
+
+    api.rate.mockResolvedValueOnce(summaryOf('hold', HELD));
+    await press(KEYS.left);
+    expect(api.rate).toHaveBeenLastCalledWith('s1', 0, 'hold');
+    await waitFor(() => expect(nextLine()).toContain('Next: 4 × 8 @ 135 (hold)'));
+    expect(pill().textContent).toBe('Hold');
+    expect(pill().getAttribute('data-rating')).toBe('hold');
+
+    api.rate.mockResolvedValueOnce(summaryOf('back', EASED));
+    await press(KEYS.left);
+    expect(api.rate).toHaveBeenLastCalledWith('s1', 0, 'back');
+    await waitFor(() => expect(nextLine()).toContain('Next: 4 × 7 @ 135 (step back)'));
+    expect(pill().textContent).toBe('Step back');
+
+    // Step back is the end of the scale: another ◀ changes nothing, and the row keeps the focus.
+    await press(KEYS.left);
+    expect(api.rate).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('rate-bench-press').getAttribute('data-focused')).toBe('true');
+
+    api.rate.mockResolvedValueOnce(summaryOf('hold', HELD));
+    await press(KEYS.right);
+    expect(api.rate).toHaveBeenLastCalledWith('s1', 0, 'hold');
+    await waitFor(() => expect(pill().textContent).toBe('Hold'));
+  });
+
+  it('▶ on an unrated exercise says Good out loud, once', async () => {
+    await openSummary(summaryOf(null, target()));
+    await focusRow();
+    api.rate.mockResolvedValueOnce(summaryOf('good', target()));
+    await press(KEYS.right);
+    expect(api.rate).toHaveBeenLastCalledWith('s1', 0, 'good');
+    await waitFor(() => expect(pill().getAttribute('data-rating')).toBe('good'));
+    await press(KEYS.right);
+    expect(api.rate).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a second ◀ from the first, before the server has answered', async () => {
+    await openSummary(summaryOf(null, target()));
+    await focusRow();
+    let answerFirst: (summary: SessionSummary) => void = () => undefined;
+    api.rate.mockImplementationOnce(() => new Promise<SessionSummary>((resolve) => (answerFirst = resolve)));
+    api.rate.mockResolvedValueOnce(summaryOf('back', EASED));
+    await press(KEYS.left);
+    expect(pill().textContent).toBe('Hold');
+    await press(KEYS.left);
+    expect(api.rate.mock.calls.map((call) => call[2])).toEqual(['hold', 'back']);
+    await waitFor(() => expect(nextLine()).toContain('(step back)'));
+    // The first answer arrives late: it must not put "Hold" back.
+    await act(async () => answerFirst(summaryOf('hold', HELD)));
+    expect(pill().textContent).toBe('Step back');
+    expect(nextLine()).toContain('(step back)');
+  });
+
+  it('puts the rating back and says so when it could not be saved', async () => {
+    await openSummary(summaryOf(null, target()));
+    await focusRow();
+    let fail: (error: Error) => void = () => undefined;
+    api.rate.mockImplementationOnce(() => new Promise<SessionSummary>((_resolve, reject) => (fail = reject)));
+    await press(KEYS.left);
+    // Shown at once, while the save is still on its way.
+    expect(pill().textContent).toBe('Hold');
+    await act(async () => fail(new Error('Can’t reach the server. Check the network.')));
+    expect((await screen.findByRole('alert')).textContent).toBe('Can’t reach the server. Check the network.');
+    expect(pill().getAttribute('data-rating')).toBe('none');
+    expect(nextLine()).toContain('Next: 4 × 9 @ 135');
+  });
+
+  it('offers no rating for an exercise that only got its warm-ups', async () => {
+    await openSummary(summaryOf(null, target(), [benchSet('warmup', 0)]));
+    expect(screen.queryByTestId('rating-bench-press')).toBeNull();
+    expect(screen.queryByTestId('rate-bench-press')).toBeNull();
+    expect(screen.getByTestId('summary-list').textContent).toContain('Bench Press');
   });
 });
 

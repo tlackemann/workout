@@ -89,6 +89,62 @@ test('runs a full session with automatic timers and shows the summary', async ({
   await expect(page.getByTestId('home')).toBeVisible();
 });
 
+test('rates an exercise Hold on the summary, and the next plan repeats it', async ({ page }) => {
+  // The workout just finished, opened from History (where a rating can still be changed the next day).
+  await page.goto('/');
+  await expect(page.getByTestId('home')).toBeVisible();
+  await focusHomeLink(page, 'go-history');
+  await press(page, 'Enter');
+  await expect(page.locator('[data-testid^="session-"]').first()).toHaveAttribute('data-focused', 'true');
+  await press(page, 'Enter');
+  await expect(page.getByTestId('summary')).toBeVisible();
+  await expect(page.getByTestId('summary-done')).toHaveAttribute('data-focused', 'true');
+  // Whichever day that was: the header says "Push · Sun, Dec 27".
+  const day = (await page.getByTestId('summary').locator('header').textContent())!.match(/Push|Pull|Legs/)![0].toLowerCase();
+
+  // ▲ reaches the first exercise; ◀ moves its rating from Good to Hold and the next target follows.
+  await press(page, 'ArrowUp');
+  const row = page.locator('[data-testid^="rate-"][role="button"]').first();
+  await expect(row).toHaveAttribute('data-focused', 'true');
+  const exerciseId = (await row.getAttribute('data-testid'))!.replace('rate-', '');
+  const rating = page.getByTestId(`rating-${exerciseId}`);
+  const next = page.getByTestId(`next-${exerciseId}`);
+  await expect(rating).toHaveAttribute('data-rating', 'none');
+  await expect(next).not.toContainText('(hold)');
+  await press(page, 'ArrowLeft');
+  await expect(rating).toHaveAttribute('data-rating', 'hold');
+  await expect(next).toContainText('(hold)');
+  await expect(row).toHaveAttribute('data-focused', 'true');
+  // "4 × 5", or "5/6/6/5" when the sets differ (the Preview writes that one with spaces).
+  const held = (await next.textContent())!.match(/Next: (.+?) @/)![1]!.split('/').join(' / ');
+
+  // It was saved, not just shown.
+  await page.reload();
+  await expect(page.getByTestId(`rating-${exerciseId}`)).toHaveText('Hold');
+
+  // ▼ walks back down to Done; OK goes Home.
+  for (let i = 0; i < 8 && (await page.getByTestId('summary-done').getAttribute('data-focused')) !== 'true'; i++) await press(page, 'ArrowDown');
+  await press(page, 'Enter');
+  await expect(page.getByTestId('home')).toBeVisible();
+
+  // Plan the same day again (Home starts on the day that is next up): the exercise is held at the same sets and reps.
+  const days = ['push', 'pull', 'legs'];
+  const focusedDay = async () => {
+    for (const d of days) if ((await page.getByTestId(`day-${d}`).getAttribute('data-focused')) === 'true') return d;
+    return null;
+  };
+  await expect.poll(focusedDay).not.toBeNull();
+  for (let i = 0; i < 3 && (await focusedDay()) !== day; i++) {
+    await press(page, days.indexOf((await focusedDay())!) < days.indexOf(day) ? 'ArrowRight' : 'ArrowLeft');
+  }
+  await expect(page.getByTestId(`day-${day}`)).toHaveAttribute('data-focused', 'true');
+  await press(page, 'Enter');
+  await expect(page.getByTestId('preview')).toBeVisible();
+  const planned = page.getByTestId(`row-${exerciseId}`);
+  await expect(planned).toContainText('Holding');
+  await expect(planned).toContainText(held);
+});
+
 test('survives Back, reloads and long absences, and can end early', async ({ page }) => {
   await page.clock.install();
   await startQuickWorkout(page);

@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   alternatives: vi.fn(),
   start: vi.fn(),
   summary: vi.fn(),
+  rate: vi.fn(),
   stats: vi.fn(),
   stretchList: vi.fn(),
   stretch: vi.fn(),
@@ -141,6 +142,33 @@ describe('screens a phone has to be able to leave', () => {
     renderAt('/progress', <Progress tab="lifts" />);
     fireEvent.click(await screen.findByTestId('back'));
     expect(window.location.pathname).toBe('/');
+  });
+
+  it('Summary rates an exercise with a tap on one of three buttons', async () => {
+    const set = { position: 2, setIndex: 0, exerciseId: 'bench-press', kind: 'working', reps: 8, load: 135, targetReps: 8, targetLoad: 135, repMin: 5, repMax: 8, plannedSets: 4, loggedAt: 1 };
+    const summaryOf = (rating: string | null, reps: number, reason: string) => ({
+      durationSec: 3000,
+      volume: 9600,
+      workingSets: 4,
+      skippedSets: 0,
+      exercises: [{ exerciseId: 'bench-press', position: 2, bestE1rm: 170, isPr: false, rating, sets: [set], next: { load: 135, reps: [reps, reps, reps, reps], reason, promote: false, lastLoad: 135, goal: { load: 155, reps: 11 } } }],
+    });
+    api.session.mockResolvedValue(sessionDto({ status: 'completed', endedAt: 2, startedAt: 1 }));
+    api.summary.mockResolvedValue(summaryOf(null, 9, 'add_reps'));
+    api.rate.mockResolvedValue(summaryOf('back', 7, 'back'));
+    renderAt('/summary/s1', <Summary id="s1" />);
+
+    const buttons = ['back', 'hold', 'good'].map((rating) => `rate-bench-press-${rating}`);
+    await screen.findByTestId(buttons[0]!);
+    // Unrated: nothing is pressed yet.
+    for (const id of buttons) expect(screen.getByTestId(id).getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(screen.getByTestId('rate-bench-press-back'));
+    expect(api.rate).toHaveBeenCalledWith('s1', 2, 'back');
+    await waitFor(() => expect(screen.getByTestId('next-bench-press').textContent).toContain('Next: 4 × 7 @ 135 (step back)'));
+    expect(buttons.map((id) => screen.getByTestId(id).getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
+    // A tap on a rating is not a tap on Done.
+    expect(window.location.pathname).toBe('/summary/s1');
   });
 
   it('Summary sends a failed load home', async () => {

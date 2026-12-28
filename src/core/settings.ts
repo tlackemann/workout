@@ -62,13 +62,12 @@ export const DEFAULT_SETTINGS: Settings = {
   units: 'lb',
   equipment: [...DEFAULT_EQUIPMENT],
   anchors: { push: {}, pull: {}, legs: {} },
+  // What the gym actually holds: 2 × 45, 2 × 25, 4 × 10. No 5s or 2.5s, so the smallest
+  // step on a bar is 10 lb and most are 20 (see `rungAt` in progression.ts).
   plates: [
-    { weight: 45, pairs: 4 },
-    { weight: 35, pairs: 1 },
-    { weight: 25, pairs: 2 },
+    { weight: 45, pairs: 1 },
+    { weight: 25, pairs: 1 },
     { weight: 10, pairs: 2 },
-    { weight: 5, pairs: 2 },
-    { weight: 2.5, pairs: 2 },
   ],
   barWeight: 45,
   ezBarWeight: 25,

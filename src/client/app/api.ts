@@ -1,7 +1,7 @@
 import type { Day, SessionLength } from '../../core/days.ts';
 import type { PlanItem } from '../../core/plan.ts';
 import { PROFILE_HEADER, PROFILE_NOT_FOUND, type ProfileSummary } from '../../core/profile.ts';
-import type { Exposure } from '../../core/progression/types.ts';
+import type { Exposure, Rating } from '../../core/progression/types.ts';
 import type { SessionState } from '../../core/session/types.ts';
 import type { ExercisePref, Prefs, Settings } from '../../core/settings.ts';
 import type { StatsDto } from '../../core/stats/types.ts';
@@ -126,6 +126,9 @@ export const api = {
   start: (id: string) => request<SessionDto>('POST', `/api/sessions/${id}/start`, {}),
   saveState: (id: string, state: SessionState) => request<SessionDto>('PUT', `/api/sessions/${id}/state`, { state }),
   summary: (id: string) => request<SessionSummary>('GET', `/api/sessions/${id}/summary`),
+  /** Rate one exercise of a finished workout; the answer is the summary with its "next" recomputed. */
+  rate: (id: string, position: number, rating: Rating) =>
+    request<SessionSummary>('PUT', `/api/sessions/${id}/items/${position}/rating`, { rating }),
   settings: () => request<Settings>('GET', '/api/settings'),
   /** `profileId` pins a deferred save to the profile it was made under, whoever is active when it goes out. */
   saveSettings: (settings: Settings, profileId?: number) =>

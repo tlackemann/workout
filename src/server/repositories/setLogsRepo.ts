@@ -1,17 +1,18 @@
 import { and, asc, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { sessions, setLogs } from '../db/schema.ts';
+import { createRatingsRepo } from './ratingsRepo.ts';
 import { FINISHED } from './sessionsRepo.ts';
 import type { WorkingSetFact } from '../../core/stats/types.ts';
 import type { SetLog } from '../../core/session/types.ts';
-import type { Exposure, ExerciseHistory } from '../../core/progression/types.ts';
+import type { Exposure, ExerciseHistory, Rating } from '../../core/progression/types.ts';
 
 type LogRow = typeof setLogs.$inferSelect;
 
 export interface SetLogsRepository {
   upsertMany(sessionId: string, logs: readonly SetLog[]): void;
   forSession(sessionId: string): SetLog[];
-  /** Exposures (working sets + their warm-ups) per exercise, most recent first, excluding one session. */
+  /** Exposures (working sets, their warm-ups, the lifter's rating) per exercise, most recent first, excluding one session. */
   history(excludeSessionId?: string): ExerciseHistory;
   /** Working sets of finished sessions only (no abandoned or in-progress workouts). */
   finishedWorkingSets(): WorkingSetFact[];
@@ -35,9 +36,11 @@ const toSetLog = (r: LogRow): SetLog => ({
 const toLoggedSets = (rows: readonly LogRow[]) =>
   [...rows].sort((a, b) => a.setIndex - b.setIndex).map((r) => ({ reps: r.reps, load: r.load }));
 
+const exposureKey = (sessionId: string, position: number) => `${sessionId}:${position}`;
+
 /** One exposure per session × plan position; groups with only warm-ups logged are left out. */
-function groupExposures(rows: readonly LogRow[]): ExerciseHistory {
-  const byExposure = Map.groupBy(rows, (r) => `${r.sessionId}:${r.position}`);
+function groupExposures(rows: readonly LogRow[], ratings: ReadonlyMap<string, Rating>): ExerciseHistory {
+  const byExposure = Map.groupBy(rows, (r) => exposureKey(r.sessionId, r.position));
   const exposures = [...byExposure.values()].flatMap((group) => {
     const working = group.filter((r) => r.kind === 'working');
     const first = working[0];
@@ -50,6 +53,7 @@ function groupExposures(rows: readonly LogRow[]): ExerciseHistory {
       plannedSets: first.plannedSets,
       sets: toLoggedSets(working),
       warmups: toLoggedSets(group.filter((r) => r.kind === 'warmup')),
+      rating: ratings.get(exposureKey(first.sessionId, first.position)) ?? null,
     };
     return [{ exerciseId: first.exerciseId, exposure }];
   });
@@ -70,6 +74,7 @@ export function createSetLogsRepo(db: Db, profileId: number): SetLogsRepository 
   const owns = (sessionId: string) =>
     db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, sessionId), mine)).get() !== undefined;
   const logsOfMine = () => db.select(LOG_COLUMNS).from(setLogs).innerJoin(sessions, eq(sessions.id, setLogs.sessionId));
+  const ratings = createRatingsRepo(db, profileId);
   return {
     upsertMany(sessionId, logs) {
       if (logs.length === 0) return;
@@ -110,7 +115,8 @@ export function createSetLogsRepo(db: Db, profileId: number): SetLogsRepository 
     },
     history(excludeSessionId) {
       const where = excludeSessionId ? and(mine, ne(setLogs.sessionId, excludeSessionId)) : mine;
-      return groupExposures(logsOfMine().where(where).all());
+      const rated = new Map(ratings.all(excludeSessionId).map((r) => [exposureKey(r.sessionId, r.position), r.rating]));
+      return groupExposures(logsOfMine().where(where).all(), rated);
     },
   };
 }

@@ -148,6 +148,8 @@ test('runs a workout with one thumb: sets, weight, reps, the pause menu, ending 
   await tap(page, 'confirm-end-yes');
   await expect(page.getByTestId('summary')).toBeVisible();
   await fitsWidth(page);
+  // Only a warm-up set was logged before ending: there is nothing to rate.
+  await expect(page.locator('button[data-testid^="rate-"]')).toHaveCount(0);
 });
 
 test('a reload mid-workout comes back paused, and Resume is a tap @phone', async ({ page }) => {

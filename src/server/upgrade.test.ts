@@ -32,16 +32,23 @@ afterEach(() => {
   open = null;
 });
 
-/** A database file as the pre-profiles app left it: old schema, stamped migrations, real-looking rows. */
-function legacyDb(settingsBlob: unknown | null, seed: (db: Database.Database) => void = () => {}): { path: string; dir: string } {
+/** The schema the deployed app runs now: profiles, no exercise ratings yet. */
+const PRE_RATINGS = [...PRE_PROFILES, '0002_profiles'];
+
+/** A database file as an older app left it (pre-profiles unless told otherwise): its schema, stamped migrations, real-looking rows. */
+function legacyDb(
+  settingsBlob: unknown | null,
+  seed: (db: Database.Database) => void = () => {},
+  applied: readonly string[] = PRE_PROFILES,
+): { path: string; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), 'gymtv-upgrade-'));
   const path = join(dir, 'workout.db');
   const db = new Database(path);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
-  for (const tag of PRE_PROFILES) for (const statement of statements(tag)) db.exec(statement);
+  for (const tag of applied) for (const statement of statements(tag)) db.exec(statement);
   db.exec('CREATE TABLE IF NOT EXISTS __drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)');
-  for (const entry of journal.filter((e) => PRE_PROFILES.includes(e.tag))) {
+  for (const entry of journal.filter((e) => applied.includes(e.tag))) {
     db.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)').run(entry.tag, entry.when);
   }
   if (settingsBlob !== null) db.prepare('INSERT INTO settings (id, json, updated_at) VALUES (1, ?, 111)').run(JSON.stringify(settingsBlob));
@@ -203,6 +210,60 @@ describe('upgrading a pre-profiles database', () => {
       ).run();
     });
     expect(() => openDb(path, MIGRATIONS, { now: () => NOW })).toThrow(/foreign key/i);
+  });
+});
+
+describe('upgrading the profiles database to exercise ratings', () => {
+  /** Two of Tom's workouts with their sets, written the way the deployed app stores them. */
+  function seedLifts(db: Database.Database) {
+    const session = db.prepare(
+      'INSERT INTO sessions (id, profile_id, day, status, length, seed, plan_json, schema_version, created_at, started_at, ended_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    session.run('s1', 'push', 'completed', 'standard', 1, '{}', 1, 1000, 1100, 2000);
+    session.run('s2', 'pull', 'completed', 'quick', 2, '{}', 1, 3000, 3100, 4000);
+    const log = db.prepare(
+      'INSERT INTO set_logs (session_id, position, set_index, exercise_id, kind, reps, load, target_reps, target_load, rep_min, rep_max, planned_sets, logged_at) VALUES (?, 0, ?, ?, ?, 8, 135, 8, 135, 5, 8, 3, ?)',
+    );
+    for (let i = 0; i < 3; i++) log.run('s1', i, 'bench-press', 'working', 1500 + i);
+    for (let i = 0; i < 3; i++) log.run('s2', i, 'barbell-row', 'working', 3500 + i);
+  }
+
+  it('adds an empty ratings table and keeps every workout and set', () => {
+    const { path, dir } = legacyDb(null, seedLifts, PRE_RATINGS);
+    open = openDb(path, MIGRATIONS, { now: () => NOW });
+    expect(count(open, 'sessions')).toBe(2);
+    expect(count(open, 'set_logs')).toBe(6);
+    expect(count(open, 'exercise_ratings')).toBe(0);
+    // Copied aside first, as before any migration.
+    expect(readdirSync(join(dir, 'backups'))).toHaveLength(1);
+
+    const tom = createStore(open.db).forProfile(1);
+    expect(tom.setLogs.history()['bench-press']).toMatchObject([{ sessionId: 's1', sets: [{ reps: 8, load: 135 }, { reps: 8, load: 135 }, { reps: 8, load: 135 }], rating: null }]);
+  });
+
+  it('stores a rating against an old workout and drops it with that workout', () => {
+    const { path } = legacyDb(null, seedLifts, PRE_RATINGS);
+    open = openDb(path, MIGRATIONS, { now: () => NOW });
+    const tom = createStore(open.db).forProfile(1);
+    tom.ratings.set('s1', { position: 0, exerciseId: 'bench-press', rating: 'hold', ratedAt: NOW });
+    expect(tom.setLogs.history()['bench-press']?.[0]?.rating).toBe('hold');
+    expect(tom.setLogs.history()['barbell-row']?.[0]?.rating).toBeNull();
+    // A session left out of the history is left out whole.
+    expect(tom.setLogs.history('s1')['bench-press']).toBeUndefined();
+
+    tom.sessions.remove('s1');
+    expect(count(open, 'exercise_ratings')).toBe(0);
+    expect(count(open, 'set_logs')).toBe(3);
+  });
+
+  it('is applied once', () => {
+    const { path, dir } = legacyDb(null, seedLifts, PRE_RATINGS);
+    open = openDb(path, MIGRATIONS, { now: () => NOW });
+    createStore(open.db).forProfile(1).ratings.set('s2', { position: 0, exerciseId: 'barbell-row', rating: 'back', ratedAt: NOW });
+    open.close();
+    open = openDb(path, MIGRATIONS, { now: () => NOW + 60_000 });
+    expect(count(open, 'exercise_ratings')).toBe(1);
+    expect(readdirSync(join(dir, 'backups'))).toHaveLength(1);
   });
 });
 

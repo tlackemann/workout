@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { estimate1rm, summarize } from './summary.ts';
 import { indexLibrary } from './library/index.ts';
+import { FINE_SETTINGS } from './progression/fixtures.ts';
 import { DEFAULT_SETTINGS } from './settings.ts';
 import type { SetLog } from './session/types.ts';
 import { LIBRARY } from '../data/library.ts';
@@ -37,10 +38,28 @@ describe('summarize', () => {
     const history = {
       'bench-press': [{ sessionId: 'old', date: NOW - 7 * 86_400_000, repMin: 5, repMax: 8, plannedSets: 2, sets: [{ reps: 8, load: 125 }, { reps: 8, load: 125 }], warmups: [] }],
     };
-    const s = summarize({ logs, skipped: [], startedAt: NOW - 1000, endedAt: NOW, history, library, settings: DEFAULT_SETTINGS, now: NOW });
+    const s = summarize({ logs, skipped: [], startedAt: NOW - 1000, endedAt: NOW, history, library, settings: FINE_SETTINGS, now: NOW });
     const bench = s.exercises[0]!;
     expect(bench.isPr).toBe(true);
     expect(bench.next).toMatchObject({ load: 140, reason: 'progress' });
+  });
+
+  it('says what the reps are building toward when the next weight is a big jump', () => {
+    const s = summarize({ logs, skipped: [], startedAt: NOW - 1000, endedAt: NOW, history: {}, library, settings: DEFAULT_SETTINGS, now: NOW });
+    // 135 → 155 is the next weight 10 lb plates can make: 11 reps at 135 match 155 × 5.
+    expect(s.exercises[0]!.next).toMatchObject({ load: 135, reps: [9, 9], reason: 'add_reps', goal: { load: 155, reps: 11 } });
+  });
+
+  it('files a rating under the plan position and lets it steer the next target', () => {
+    const base = { logs, skipped: [], startedAt: NOW - 1000, endedAt: NOW, history: {}, library, settings: DEFAULT_SETTINGS, now: NOW };
+    const unrated = summarize(base).exercises[0]!;
+    expect(unrated).toMatchObject({ position: 0, rating: null });
+    const held = summarize({ ...base, ratings: new Map([[0, 'hold' as const]]) }).exercises[0]!;
+    expect(held).toMatchObject({ rating: 'hold', next: { load: 135, reps: [8, 8], reason: 'hold' } });
+    const eased = summarize({ ...base, ratings: new Map([[0, 'back' as const]]) }).exercises[0]!;
+    expect(eased).toMatchObject({ rating: 'back', next: { load: 135, reps: [7, 7], reason: 'back' } });
+    // A rating of another position is somebody else's.
+    expect(summarize({ ...base, ratings: new Map([[3, 'back' as const]]) }).exercises[0]!.next).toEqual(unrated.next);
   });
 
   it('does not flag a PR on the first ever exposure', () => {

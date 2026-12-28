@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { learnedOpener, warmupSets } from './warmups.ts';
 import type { Exposure, LoggedSet } from './types.ts';
+import { FINE_PLATES } from './fixtures.ts';
 import { loadableTotals } from '../plates.ts';
 import { DEFAULT_SETTINGS } from '../settings.ts';
 
-const options = loadableTotals(45, DEFAULT_SETTINGS.plates);
+const options = loadableTotals(45, FINE_PLATES);
+/** The home gym's bar: 45 65 85 95 115 135 155 175 185 205 225. */
+const coarse = loadableTotals(45, DEFAULT_SETTINGS.plates);
 
 describe('warmupSets', () => {
   it('ramps bar → 50% → 70% → 85% for a heavy working load', () => {
@@ -37,6 +40,13 @@ describe('warmupSets with a learned opener', () => {
       { reps: 3, load: 80 },
       { reps: 1, load: 95 },
     ]);
+  });
+
+  it('rounds every ramp step down to a weight the home gym can load', () => {
+    // 50%, 70% and 85% of 155 are 77.5, 108.5 and 131.75.
+    const sets = warmupSets(155, coarse, 45);
+    expect(sets.map((s) => s.load)).toEqual([45, 65, 95, 115]);
+    expect(sets.every((s) => coarse.includes(s.load))).toBe(true);
   });
 
   it('never opens below the bar', () => {
